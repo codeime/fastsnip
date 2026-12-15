@@ -1,16 +1,18 @@
 import AppKit
 
-/// Checks GitHub for a newer sniplite for Mac and puts it in place of this one.
+/// Checks GitHub for a newer Fastsnip for Mac and puts it in place of this one.
 ///
 /// The check asks the GitHub API for this repository's recent releases and takes the highest
 /// version (not GitHub's "latest", which is the one finished last): its version, its notes and the
 /// download's address come back, nothing is sent. Updating downloads the release's
-/// zip, checks that it holds sniplite (its id and the version expected) with an intact signature,
-/// then, once sniplite has quit, a small script swaps the apps and opens the new one.
+/// zip, checks that it holds Fastsnip (its id and the version expected) with an intact signature,
+/// then, once Fastsnip has quit, a small script swaps the apps and opens the new one.
 @MainActor
 final class Updater {
     static let shared = Updater()
     static let repo = "codeime/sniplite"
+    /// How the name of Fastsnip's zip ends. Not "_macos.zip": that one is for sniplite's updater (see Rename).
+    nonisolated static let zipSuffix = "_mac.zip"
 
     enum State: Equatable {
         case idle
@@ -25,7 +27,7 @@ final class Updater {
 
     struct Release {
         let version: String, zip: URL, page: URL, size: Int, body: String
-        /// What is new, in sniplite's language: one entry a line, as the release's notes list them.
+        /// What is new, in Fastsnip's language: one entry a line, as the release's notes list them.
         var notes: [String] { Updater.notes(in: body, chinese: L.current != .en) }
     }
 
@@ -92,7 +94,7 @@ final class Updater {
         }
     }
 
-    /// Whether a version is a pre-release ("1.1-beta.1"). A pre-release of sniplite is offered the
+    /// Whether a version is a pre-release ("1.1-beta.1"). A pre-release of Fastsnip is offered the
     /// pre-releases after it as well as the releases; a release is offered releases only.
     nonisolated static func isPrerelease(_ v: String) -> Bool { v.contains("-") }
 
@@ -107,7 +109,7 @@ final class Updater {
                   betas || (json["prerelease"] as? Bool != true && !isPrerelease(String(tag.dropFirst("macos-v".count)))),
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
                   let assets = json["assets"] as? [[String: Any]],
-                  let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix("_macos.zip") == true }),
+                  let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(zipSuffix) == true }),
                   let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:))
             else { return nil }
             return Release(version: String(tag.dropFirst("macos-v".count)), zip: zip, page: page,
@@ -135,7 +137,7 @@ final class Updater {
         if !quiet { state = .checking }
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Updater.repo)/releases?per_page=30")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("sniplite", forHTTPHeaderField: "User-Agent")
+        req.setValue("Fastsnip", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
         URLSession.shared.dataTask(with: req) { data, response, error in
             let result: Result<Release, Error> = Result {
@@ -193,7 +195,7 @@ final class Updater {
             // the file is gone when this returns: move it first
             var kept: URL?
             if let file, (response as? HTTPURLResponse)?.statusCode == 200 {
-                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("sniplite-update-\(UUID().uuidString).zip")
+                let dest = FileManager.default.temporaryDirectory.appendingPathComponent("Fastsnip-update-\(UUID().uuidString).zip")
                 if (try? FileManager.default.moveItem(at: file, to: dest)) != nil { kept = dest }
             }
             let message = error?.localizedDescription ?? L.t("updDownloadFailed")
@@ -219,7 +221,7 @@ final class Updater {
     private func unpackAndSwap(_ zip: URL, release r: Release, replacing app: URL) {
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<URL, Error> = Result {
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sniplite-update-\(UUID().uuidString)")
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Fastsnip-update-\(UUID().uuidString)")
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 var good = false
                 defer {
@@ -227,8 +229,8 @@ final class Updater {
                     if !good { try? FileManager.default.removeItem(at: dir) }
                 }
                 guard Updater.run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]) == 0 else { throw UpdateError.message(L.t("updUnzipFailed")) }
-                let new = dir.appendingPathComponent("sniplite.app")
-                // sniplite, the version expected, signed and unchanged since
+                let new = dir.appendingPathComponent("Fastsnip.app")
+                // Fastsnip, the version expected, signed and unchanged since
                 guard let info = Bundle(url: new)?.infoDictionary,
                       info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
                       info["CFBundleShortVersionString"] as? String == r.version,
@@ -294,7 +296,7 @@ final class Updater {
         state = .idle
     }
 
-    /// After this sniplite has quit: the old app aside, the new one in its place (the old one back
+    /// After this Fastsnip has quit: the old app aside, the new one in its place (the old one back
     /// if that fails), then the new one opens.
     private static func swapAndRelaunch(_ new: URL, replacing app: URL) {
         Log.write("updating \(app.path) from \(new.path)")

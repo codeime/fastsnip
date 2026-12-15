@@ -1,7 +1,9 @@
 #!/bin/bash
-# Build sniplite.app for macOS (Apple Silicon and Intel). Needs only the Xcode Command Line Tools:
+# Build Fastsnip.app for macOS (Apple Silicon and Intel). Needs only the Xcode Command Line Tools:
 #   xcode-select --install
-# Output: macos/build/sniplite.app (and sniplite_<version>_macos.zip with --zip).
+# Output: macos/build/Fastsnip.app. With --zip also Fastsnip_<version>_mac.zip, and
+# sniplite_<version>_macos.zip: what sniplite (the name before) updates itself to, a sniplite.app
+# that puts the Fastsnip.app inside it in its own place (Sources/SnipLite/Rename.swift).
 # SIGN_ID="Developer ID Application: ..." ./build.sh signs with your certificate instead of ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -12,7 +14,7 @@ VERSION=${VERSION:-1.0.0}
 # number when there is one (the release workflow's run number), so 1.1.0-beta.1, beta.2 and 1.1.0
 # each get a higher one (1.1.0.41, 1.1.0.42, 1.1.0.45)
 BUNDLE_VERSION=${VERSION%%-*}${BUILD_NUMBER:+.$BUILD_NUMBER}
-APP=build/sniplite.app
+APP=build/Fastsnip.app
 ARCHS=${ARCHS:-"arm64 x86_64"}
 
 bins=()
@@ -25,36 +27,37 @@ done
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/sniplite"
-strip -x "$APP/Contents/MacOS/sniplite"
+lipo -create "${bins[@]}" -output "$APP/Contents/MacOS/Fastsnip"
+strip -x "$APP/Contents/MacOS/Fastsnip"
 
 # icon: Resources/AppIcon.icns, made from the 1024 master by make-icon.sh (every size macOS wants,
 # PNGs compressed losslessly: about half of what sips and iconutil give). The artwork fills
 # the standard icon shape, so macOS draws it with no plate or light edge around it. Without that
 # file it is made here, larger, with sips and iconutil.
 if [ -f Resources/AppIcon.icns ]; then
-  cp Resources/AppIcon.icns "$APP/Contents/Resources/sniplite.icns"
+  cp Resources/AppIcon.icns "$APP/Contents/Resources/Fastsnip.icns"
 else
-  ICONSET=build/sniplite.iconset
+  ICONSET=build/Fastsnip.iconset
   rm -rf "$ICONSET"; mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do
     sips -z $s $s Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
     sips -z $((s * 2)) $((s * 2)) Resources/AppIcon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
   done
-  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/sniplite.icns"
+  iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Fastsnip.icns"
   rm -rf "$ICONSET"
 fi
 
-cat > "$APP/Contents/Info.plist" <<PLIST
+plist() {   # <name> <app id>
+cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>sniplite</string>
-  <key>CFBundleDisplayName</key><string>sniplite</string>
-  <key>CFBundleIdentifier</key><string>io.github.codeime.sniplite</string>
-  <key>CFBundleExecutable</key><string>sniplite</string>
-  <key>CFBundleIconFile</key><string>sniplite</string>
+  <key>CFBundleName</key><string>$1</string>
+  <key>CFBundleDisplayName</key><string>$1</string>
+  <key>CFBundleIdentifier</key><string>$2</string>
+  <key>CFBundleExecutable</key><string>$1</string>
+  <key>CFBundleIconFile</key><string>$1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUNDLE_VERSION</string>
@@ -70,6 +73,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+}
+plist Fastsnip io.github.codeime.fastsnip > "$APP/Contents/Info.plist"
 
 # a fixed identity keeps macOS permissions across rebuilds: SIGN_ID, else the local certificate
 # from ./make-cert.sh, else ad hoc (permissions must then be granted again after each build)
@@ -78,9 +83,23 @@ if [ -z "${SIGN_ID:-}" ] && security find-identity -v -p codesigning 2>/dev/null
 fi
 codesign --force --deep --options runtime --sign "${SIGN_ID:--}" "$APP"
 echo "signed with: ${SIGN_ID:-ad hoc}"
-echo "built $APP ($(du -sh "$APP" | cut -f1), $(lipo -archs "$APP/Contents/MacOS/sniplite"))"
+echo "built $APP ($(du -sh "$APP" | cut -f1), $(lipo -archs "$APP/Contents/MacOS/Fastsnip"))"
 
 if [ "${1:-}" = "--zip" ]; then
-  (cd build && rm -f "sniplite_${VERSION}_macos.zip" && ditto -c -k --keepParent sniplite.app "sniplite_${VERSION}_macos.zip")
-  echo "packed build/sniplite_${VERSION}_macos.zip"
+  # for sniplite's updater, which takes only this name and app id
+  OLD=build/sniplite.app
+  rm -rf "$OLD"
+  mkdir -p "$OLD/Contents/MacOS" "$OLD/Contents/Resources"
+  cp "$APP/Contents/MacOS/Fastsnip" "$OLD/Contents/MacOS/sniplite"
+  cp "$APP/Contents/Resources/Fastsnip.icns" "$OLD/Contents/Resources/sniplite.icns"
+  ditto "$APP" "$OLD/Contents/Resources/Fastsnip.app"
+  plist sniplite io.github.codeime.sniplite > "$OLD/Contents/Info.plist"
+  codesign --force --options runtime --sign "${SIGN_ID:--}" "$OLD"
+  codesign --verify --deep --strict "$OLD"
+
+  cd build
+  pack() { rm -f "$2"; ditto -c -k --keepParent "$1" "$2"; echo "packed build/$2"; }
+  pack Fastsnip.app "Fastsnip_${VERSION}_mac.zip"
+  pack sniplite.app "sniplite_${VERSION}_macos.zip"
+  rm -rf sniplite.app
 fi

@@ -200,7 +200,7 @@ enum Capture {
             // up to open menus (pop-up menu level), above them the cursor, tooltips and such
             let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
             if alpha <= 0.01 || layer < 0 || layer > menuLevel { continue }
-            // of sniplite: its pins, and its menu if open
+            // of Fastsnip: its pins, and its menu if open
             if pid == me && layer != NSWindow.Level.floating.rawValue && layer != menuLevel { continue }
             if layer != 0 {
                 let big = screens.contains { r.width * r.height >= $0.width * $0.height * 0.5 }

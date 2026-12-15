@@ -11,8 +11,8 @@ enum Tool: Int, CaseIterable {
         case .line: return "line.diagonal"
         case .arrow: return "arrow.up.right"
         case .pen: return "scribble"
-        case .marker: return ToolButton.markerIconName      // a broad marker, drawn by sniplite
-        case .mosaic: return ToolButton.mosaicIconName      // drawn by sniplite (see ToolButton)
+        case .marker: return ToolButton.markerIconName      // a broad marker, drawn by Fastsnip
+        case .mosaic: return ToolButton.mosaicIconName      // drawn by Fastsnip (see ToolButton)
         case .text: return "textformat"
         case .number: return "1.circle"
         }

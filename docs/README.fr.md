@@ -1,11 +1,13 @@
 > [!IMPORTANT]
-> **sniplite for Mac.** Ce dépôt ne maintient que la version **macOS** (dans [`macos`](../macos/README.md), à télécharger depuis les [Releases](https://github.com/codeime/sniplite/releases/latest)). Pour **Windows**, téléchargez sniplite depuis le dépôt d’origine : [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+> **Fastsnip for Mac.** Ce dépôt ne maintient que la version **macOS** (dans [`macos`](../macos/README.md), à télécharger depuis les [Releases](https://github.com/codeime/sniplite/releases/latest)). Pour **Windows**, téléchargez sniplite depuis le dépôt d’origine : [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+>
+> Fastsnip s'appelait **sniplite for Mac** jusqu'à la version 1.1.3.
 
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="icône de sniplite">
+<img src="../pics/macos/icon.png" width="96" alt="icône de Fastsnip">
 
-# sniplite
+# Fastsnip
 
 **Un outil de capture d'écran et d'épinglage minuscule et rapide pour macOS**
 
@@ -36,16 +38,16 @@
 
 ## Télécharger
 
-Téléchargez `sniplite_<version>_macos.dmg` depuis les [Releases](https://github.com/codeime/sniplite/releases/latest), ouvrez-le et glissez `sniplite.app` dans Applications (ou téléchargez le `.zip`, décompressez-le et placez-y `sniplite.app`). Il faut macOS 14 Sonoma ou plus récent.
+Téléchargez `Fastsnip_<version>_mac.dmg` depuis les [Releases](https://github.com/codeime/sniplite/releases/latest), ouvrez-le et glissez `Fastsnip.app` dans Applications (ou téléchargez le `.zip`, décompressez-le et placez-y `Fastsnip.app`). Il faut macOS 14 Sonoma ou plus récent.
 
-sniplite n'est pas notarié par Apple, donc macOS le bloque au début (« ne peut pas être ouvert » ou « est endommagé »). Une fois l'app dans Applications, lancez une fois :
+Fastsnip n'est pas notarié par Apple, donc macOS le bloque au début (« ne peut pas être ouvert » ou « est endommagé »). Une fois l'app dans Applications, lancez une fois :
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 > [!TIP]
-> sniplite se trouve dans la barre des menus (quatre coins et un éclair), sans icône dans le Dock. Au premier lancement, il indique quoi autoriser : l'Enregistrement de l'écran pour capturer, et l'Accessibilité pour les touches F1 à F12 et pour trouver les éléments des fenêtres.
+> Fastsnip se trouve dans la barre des menus (quatre coins et un éclair), sans icône dans le Dock. Au premier lancement, il indique quoi autoriser : l'Enregistrement de l'écran pour capturer, et l'Accessibilité pour les touches F1 à F12 et pour trouver les éléments des fenêtres.
 
 ## Raccourcis par défaut
 
@@ -70,7 +72,7 @@ Tous les raccourcis sont dans [le README de la version macOS](../macos/README.md
 
 ## Questions fréquentes
 
-**Pourquoi macOS dit-il que sniplite « ne peut pas être ouvert » ou « est endommagé » ?**
+**Pourquoi macOS dit-il que Fastsnip « ne peut pas être ouvert » ou « est endommagé » ?**
 
 Il n'est pas notarié par Apple. Lancez une fois la commande `xattr` de [Télécharger](#télécharger) : elle retire la marque que macOS met sur les fichiers téléchargés.
 
@@ -80,7 +82,7 @@ Les raccourcis F1 à F12 demandent l'autorisation d'Accessibilité (appelée « 
 
 **Faut-il autoriser de nouveau après une mise à jour ?**
 
-En général, oui : sniplite est signé ad hoc, donc macOS voit chaque version comme une nouvelle app. sniplite efface lui-même les anciennes entrées et ouvre sa page des autorisations ; glissez-le de nouveau dans la liste.
+En général, oui : Fastsnip est signé ad hoc, donc macOS voit chaque version comme une nouvelle app. Fastsnip efface lui-même les anciennes entrées et ouvre sa page des autorisations ; glissez-le de nouveau dans la liste.
 
 **Comment lire le texte d'une capture ?**
 
@@ -92,11 +94,11 @@ Environ 15 à 25 Mo au repos. Une capture ne garde l'image de l'écran que tant 
 
 **Où sont ses réglages et son journal ?**
 
-Les réglages sont dans les préférences de l'app (`defaults read io.github.codeime.sniplite`) ; un court journal des raccourcis, des autorisations et des temps de reconnaissance est dans `~/Library/Logs/sniplite.log`.
+Les réglages sont dans les préférences de l'app (`defaults read io.github.codeime.fastsnip`) ; un court journal des raccourcis, des autorisations et des temps de reconnaissance est dans `~/Library/Logs/Fastsnip.log`.
 
 **Comment le désinstaller ?**
 
-Quittez-le depuis la barre des menus et supprimez `sniplite.app` des Applications. Pour effacer aussi ses réglages, lancez `defaults delete io.github.codeime.sniplite` ; s'il apparaît encore dans Confidentialité et sécurité des Réglages Système, retirez-le là aussi.
+Quittez-le depuis la barre des menus et supprimez `Fastsnip.app` des Applications. Pour effacer aussi ses réglages, lancez `defaults delete io.github.codeime.fastsnip` ; s'il apparaît encore dans Confidentialité et sécurité des Réglages Système, retirez-le là aussi.
 
 **Existe-t-il une version Windows ?**
 
@@ -104,7 +106,7 @@ Oui, l'originale : [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplit
 
 ## Préférences
 
-<img src="../pics/macos/settings.png" alt="Les réglages de sniplite pour Mac">
+<img src="../pics/macos/settings.png" alt="Les réglages de Fastsnip pour Mac">
 
 ## Le compiler soi-même
 
@@ -112,8 +114,8 @@ Seuls les outils en ligne de commande de Xcode sont nécessaires (`xcode-select 
 
 ```bash
 cd macos
-./build.sh          # -> build/sniplite.app (Apple Silicon + Intel)
-./build.sh --zip    # aussi build/sniplite_<version>_macos.zip
+./build.sh          # -> build/Fastsnip.app (Apple Silicon + Intel)
+./build.sh --zip    # aussi build/Fastsnip_<version>_mac.zip
 ./test.sh           # tests unitaires
 ```
 
@@ -125,6 +127,6 @@ Le code source est dans `macos/Sources`, écrit en Swift avec AppKit ; la signat
 
 ## Logiciels libres tiers
 
-sniplite pour Mac n'utilise que ce que fournit macOS : ScreenCaptureKit pour capturer, l'API d'accessibilité pour trouver les fenêtres et leurs éléments, et Vision pour lire le texte. Aucun code ni modèle tiers n'est inclus.
+Fastsnip pour Mac n'utilise que ce que fournit macOS : ScreenCaptureKit pour capturer, l'API d'accessibilité pour trouver les fenêtres et leurs éléments, et Vision pour lire le texte. Aucun code ni modèle tiers n'est inclus.
 
 Le panneau à glisser pour autoriser reprend l'approche de [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow) de jaywcjlove (licence MIT), réécrite avec AppKit.

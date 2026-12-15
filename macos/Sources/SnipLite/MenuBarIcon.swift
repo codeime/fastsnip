@@ -44,7 +44,7 @@ enum MenuBarIcon {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = "sniplite"
+        img.accessibilityDescription = "Fastsnip"
         return img
     }
 

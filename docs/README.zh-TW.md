@@ -1,11 +1,13 @@
 > [!IMPORTANT]
-> **sniplite for Mac。** 本倉庫只維護 **macOS** 版（在 [`macos`](../macos/README.md) 資料夾，從 [Releases](https://github.com/codeime/sniplite/releases/latest) 下載）。**Windows** 版請到原倉庫下載：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
+> **Fastsnip for Mac。** 本倉庫只維護 **macOS** 版（在 [`macos`](../macos/README.md) 資料夾，從 [Releases](https://github.com/codeime/sniplite/releases/latest) 下載）。**Windows** 版請到原倉庫下載：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
+>
+> Fastsnip 在 1.1.3 及以前叫 **sniplite for Mac**。
 
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="sniplite 圖示">
+<img src="../pics/macos/icon.png" width="96" alt="Fastsnip 圖示">
 
-# sniplite
+# Fastsnip
 
 **輕巧快速的 macOS 截圖貼圖工具**
 
@@ -36,16 +38,16 @@
 
 ## 下載
 
-從 [Releases](https://github.com/codeime/sniplite/releases/latest) 下載 `sniplite_<版本>_macos.zip`，解壓縮後把 `sniplite.app` 移到「應用程式」。需要 macOS 14 Sonoma 或更新版本。
+從 [Releases](https://github.com/codeime/sniplite/releases/latest) 下載 `Fastsnip_<版本>_mac.zip`，解壓縮後把 `Fastsnip.app` 移到「應用程式」。需要 macOS 14 Sonoma 或更新版本。
 
-sniplite 沒有經過 Apple 公證，macOS 第一次會擋下它（顯示「無法打開」或「已損毀」）。移到「應用程式」後執行一次：
+Fastsnip 沒有經過 Apple 公證，macOS 第一次會擋下它（顯示「無法打開」或「已損毀」）。移到「應用程式」後執行一次：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 > [!TIP]
-> sniplite 在選單列（四個角框加一道閃電的圖示），Dock 裡沒有圖示。第一次啟動會列出需要的權限：螢幕錄製用來截圖，輔助使用用來回應 F1–F12 和辨識視窗裡的元素。
+> Fastsnip 在選單列（四個角框加一道閃電的圖示），Dock 裡沒有圖示。第一次啟動會列出需要的權限：螢幕錄製用來截圖，輔助使用用來回應 F1–F12 和辨識視窗裡的元素。
 
 ## 預設快速鍵
 
@@ -70,7 +72,7 @@ xattr -dr com.apple.quarantine "/Applications/sniplite.app"
 
 ## 常見問題
 
-**macOS 顯示 sniplite「無法打開」或「已損毀」怎麼辦？**
+**macOS 顯示 Fastsnip「無法打開」或「已損毀」怎麼辦？**
 
 它沒有經過 Apple 公證。執行一次[下載](#下載)裡的 `xattr` 指令即可，它會去掉 macOS 給下載檔案加的隔離標記。
 
@@ -80,7 +82,7 @@ F1–F12 快速鍵需要輔助使用權限（macOS 27 上叫「裝置控制和�
 
 **更新後要重新授權嗎？**
 
-通常要：sniplite 用的是臨時簽署，macOS 會把每個版本當成新 App。sniplite 會自動清掉舊的授權項目並打開權限頁，重新拖進列表即可。
+通常要：Fastsnip 用的是臨時簽署，macOS 會把每個版本當成新 App。Fastsnip 會自動清掉舊的授權項目並打開權限頁，重新拖進列表即可。
 
 **怎麼辨識截圖裡的文字？**
 
@@ -92,11 +94,11 @@ F1–F12 快速鍵需要輔助使用權限（macOS 27 上叫「裝置控制和�
 
 **設定和日誌在哪裡？**
 
-設定存在 App 的偏好設定裡（`defaults read io.github.codeime.sniplite`）；快速鍵、權限和辨識耗時的簡要日誌在 `~/Library/Logs/sniplite.log`。
+設定存在 App 的偏好設定裡（`defaults read io.github.codeime.fastsnip`）；快速鍵、權限和辨識耗時的簡要日誌在 `~/Library/Logs/Fastsnip.log`。
 
 **怎麼解除安裝？**
 
-從選單列結束，把 `sniplite.app` 從「應用程式」刪掉。要連設定一起刪，執行 `defaults delete io.github.codeime.sniplite`；如果系統設定的「隱私權與安全性」裡還有它，也一併刪掉。
+從選單列結束，把 `Fastsnip.app` 從「應用程式」刪掉。要連設定一起刪，執行 `defaults delete io.github.codeime.fastsnip`；如果系統設定的「隱私權與安全性」裡還有它，也一併刪掉。
 
 **有 Windows 版嗎？**
 
@@ -104,7 +106,7 @@ F1–F12 快速鍵需要輔助使用權限（macOS 27 上叫「裝置控制和�
 
 ## 偏好設定
 
-<img src="../pics/macos/zh/settings.png" alt="sniplite for Mac 的設定">
+<img src="../pics/macos/zh/settings.png" alt="Fastsnip for Mac 的設定">
 
 ## 自己編譯
 
@@ -112,8 +114,8 @@ F1–F12 快速鍵需要輔助使用權限（macOS 27 上叫「裝置控制和�
 
 ```bash
 cd macos
-./build.sh          # 產生 build/sniplite.app（Apple 晶片 + Intel）
-./build.sh --zip    # 同時產生 build/sniplite_<版本>_macos.zip
+./build.sh          # 產生 build/Fastsnip.app（Apple 晶片 + Intel）
+./build.sh --zip    # 同時產生 build/Fastsnip_<版本>_mac.zip
 ./test.sh           # 單元測試
 ```
 
@@ -125,6 +127,6 @@ cd macos
 
 ## 第三方開源元件
 
-sniplite for Mac 只用 macOS 內建的能力：截圖用 ScreenCaptureKit，辨識視窗和視窗裡的元素用輔助使用介面，辨識文字用 Vision。不包含任何第三方程式碼或模型。
+Fastsnip for Mac 只用 macOS 內建的能力：截圖用 ScreenCaptureKit，辨識視窗和視窗裡的元素用輔助使用介面，辨識文字用 Vision。不包含任何第三方程式碼或模型。
 
 拖曳授權面板參考了 jaywcjlove 的 [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow)（MIT 授權）的做法，以 AppKit 重寫。

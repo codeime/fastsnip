@@ -5,7 +5,15 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--ocr-helper
     exit(OCR.helperMain(CommandLine.arguments[2]))
 }
 
-// sniplite lives in the menu bar: no Dock icon (LSUIElement in Info.plist, and here for `swift run`).
+// the sniplite.app the old versions update to: Fastsnip takes its place
+MainActor.assumeIsolated {
+    if let fastsnip = Rename.carried {
+        Rename.handOver(fastsnip)
+        exit(0)
+    }
+}
+
+// Fastsnip lives in the menu bar: no Dock icon (LSUIElement in Info.plist, and here for `swift run`).
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="sniplite 图标">
+<img src="../pics/macos/icon.png" width="96" alt="Fastsnip 图标">
 
-# sniplite for macOS
+# Fastsnip for macOS
 
-**sniplite 的 macOS 原生版：截图、标注、贴图、识别文字，约 2 MB**
+**Fastsnip（原名 sniplite for Mac）：截图、标注、贴图、识别文字，约 2 MB**
 
 [English](README.md) • [简体中文](README.zh-CN.md)
 
@@ -38,24 +38,24 @@ Windows 版（`../src`）没有任何改动；这个文件夹是一个独立的�
 
 ## 安装
 
-从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `sniplite_<版本>_macos.dmg`，打开后把 `sniplite.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。也可以自己编译（见下文），然后把 `build/sniplite.app` 复制到"应用程序"文件夹并打开。菜单栏会出现图标（四个角框加一道闪电），程序坞里没有图标。
+从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `Fastsnip_<版本>_mac.dmg`，打开后把 `Fastsnip.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。也可以自己编译（见下文），然后把 `build/Fastsnip.app` 复制到"应用程序"文件夹并打开。菜单栏会出现图标（四个角框加一道闪电），程序坞里没有图标。
 
-sniplite 没有用 Apple 开发者证书签名，也没有公证，所以从网上下载的版本会被 macOS 拦下（提示"无法打开"或"已损坏"）。复制到"应用程序"文件夹后，运行一次下面的命令去掉隔离标记：
+Fastsnip 没有用 Apple 开发者证书签名，也没有公证，所以从网上下载的版本会被 macOS 拦下（提示"无法打开"或"已损坏"）。复制到"应用程序"文件夹后，运行一次下面的命令去掉隔离标记：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 ### 权限
 
-第一次启动会显示**权限**页，列出 sniplite 需要的权限：
+第一次启动会显示**权限**页，列出 Fastsnip 需要的权限：
 
 | 权限 | 用途 |
 | --- | --- |
 | **屏幕录制** | 截取屏幕画面 |
 | **辅助功能**（macOS 27.0–27.2 上叫"设备控制和数据访问"，27.3 起叫"系统和应用保护覆盖"） | F1–F12 快捷键，以及识别窗口里的元素 |
 
-逐项点**去开启…**：系统设置会打开到对应页面，旁边出现一个带 sniplite 的小面板，把 sniplite 拖进列表并打开开关即可。macOS 27.3 起辅助功能列表不再接受拖入：点**去开启…**后会先弹出系统授权提示，sniplite 会出现在列表里，找到它（或点 + 添加）、打开开关并确认系统提示即可。之后系统设置会自动关闭，权限页回到前台，接着授权下一项。全部授权完之前权限页不能关闭；授权屏幕录制后 sniplite 会自动重启一次，这是 macOS 的要求。菜单栏的"权限…"和设置里也能打开这一页。
+逐项点**去开启…**：系统设置会打开到对应页面，旁边出现一个带 Fastsnip 的小面板，把 Fastsnip 拖进列表并打开开关即可。macOS 27.3 起辅助功能列表不再接受拖入：点**去开启…**后会先弹出系统授权提示，Fastsnip 会出现在列表里，找到它（或点 + 添加）、打开开关并确认系统提示即可。之后系统设置会自动关闭，权限页回到前台，接着授权下一项。全部授权完之前权限页不能关闭；授权屏幕录制后 Fastsnip 会自动重启一次，这是 macOS 的要求。菜单栏的"权限…"和设置里也能打开这一页。
 
 系统自带的辅助功能授权提示（`AXIsProcessTrustedWithOptions` 加 `kAXTrustedCheckOptionPrompt`）只在一种情况下弹出：用户在 macOS 27.3 及以上点了辅助功能的**去开启…**。启动、安装或更新后、菜单栏、检查到权限被撤销时都不会主动弹。清理旧授权项（`tccutil reset`）也只在点这个按钮时做，启动时不做。
 
@@ -89,7 +89,7 @@ xattr -dr com.apple.quarantine "/Applications/sniplite.app"
 | **双击** / **Esc** | 关闭贴图 |
 | **⌘E**（在贴图上） | 用截图工具编辑贴图 |
 
-F1–F12 快捷键依赖辅助功能权限：sniplite 会接管绑定为快捷键的那几个键，所以在 Mac 键盘上按 F1 是截图，而不是调亮度。
+F1–F12 快捷键依赖辅助功能权限：Fastsnip 会接管绑定为快捷键的那几个键，所以在 Mac 键盘上按 F1 是截图，而不是调亮度。
 
 ## 编译
 
@@ -97,20 +97,20 @@ F1–F12 快捷键依赖辅助功能权限：sniplite 会接管绑定为快捷�
 
 ```bash
 cd macos
-./build.sh          # 生成 build/sniplite.app（Apple 芯片 + Intel）
-./build.sh --zip    # 同时生成 build/sniplite_<版本>_macos.zip
-dmg/make-dmg.sh build/sniplite.app build/sniplite.dmg   # 生成 DMG（由访达排好窗口）
+./build.sh          # 生成 build/Fastsnip.app（Apple 芯片 + Intel）
+./build.sh --zip    # 同时生成 build/Fastsnip_<版本>_mac.zip
+dmg/make-dmg.sh build/Fastsnip.app build/Fastsnip.dmg   # 生成 DMG（由访达排好窗口）
 ./test.sh           # 单元测试（Swift Testing）
 ```
 
 **图标。** `Resources/AppIcon.icns` 由 `./make-icon.sh` 从 `Resources/AppIcon.png` 生成（需要装有 Pillow 的 Python）：大尺寸各只存一份压缩过的 PNG，16 和 32 px 的 1x 图用 ARGB（某些系统会把这里的 PNG 画成花屏），体积约为 `iconutil` 生成的一半。修改图标后重新运行一次即可。
 
-**签名。** 默认是临时签名，macOS 会把每次编译的结果当成一个新应用：每次重新编译后都要重新授权（sniplite 会自动清掉失效的旧授权项，列表里不会出现"看着开着、其实不生效"的条目）。想在重新编译后保留权限，需要用固定的身份签名：
+**签名。** 默认是临时签名，macOS 会把每次编译的结果当成一个新应用：每次重新编译后都要重新授权（Fastsnip 会自动清掉失效的旧授权项，列表里不会出现"看着开着、其实不生效"的条目）。想在重新编译后保留权限，需要用固定的身份签名：
 
 - 运行一次 `./make-cert.sh`，在登录钥匙串里创建本地签名证书"sniplite Local Signing"，之后 `build.sh` 会自动使用。这个证书只能在这台 Mac 上签名，可以随时在"钥匙串访问"里删除。
 - 或者用你自己的 Apple 证书：`SIGN_ID="Developer ID Application: …" ./build.sh`（要分发给别人且不弹警告，还需要公证）。
 
-诊断日志写在 `~/Library/Logs/sniplite.log`（快捷键、权限、识别耗时）。
+诊断日志写在 `~/Library/Logs/Fastsnip.log`（快捷键、权限、识别耗时）。
 
 ## 还没有做的
 

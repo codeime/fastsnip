@@ -604,7 +604,7 @@ final class Toolbar: NSView {
         layoutPalette()
         setFrameSize(NSSize(width: mainRow.frame.width, height: mainRow.frame.height))
         setWidth(Prefs.shared.width(for: .rect))
-        // light or dark as the rest of sniplite (Prefs.theme)
+        // light or dark as the rest of Fastsnip (Prefs.theme)
         applyAppearance()
     }
 

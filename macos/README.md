@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="sniplite icon">
+<img src="../pics/macos/icon.png" width="96" alt="Fastsnip icon">
 
-# sniplite for macOS
+# Fastsnip for macOS
 
-**The native macOS version of sniplite: capture, draw, pin and read text, in about 2 MB**
+**Fastsnip (formerly sniplite for Mac): capture, draw, pin and read text, in about 2 MB**
 
 [English](README.md) • [简体中文](README.zh-CN.md)
 
@@ -38,26 +38,26 @@ This repository maintains only the macOS version. For Windows, download sniplite
 
 ## Install
 
-Download `sniplite_<version>_macos.dmg` from [Releases](https://github.com/codeime/sniplite/releases/latest), open it and drag `sniplite.app` to Applications (or download the `.zip`, unzip it and move `sniplite.app` there). Or build it (below), then copy `build/sniplite.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
+Download `Fastsnip_<version>_mac.dmg` from [Releases](https://github.com/codeime/sniplite/releases/latest), open it and drag `Fastsnip.app` to Applications (or download the `.zip`, unzip it and move `Fastsnip.app` there). Or build it (below), then copy `build/Fastsnip.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
 
-sniplite is not signed with an Apple Developer ID or notarized, so macOS blocks a downloaded copy ("cannot be opened" / "is damaged"). After copying it to `/Applications`, remove the quarantine flag once:
+Fastsnip is not signed with an Apple Developer ID or notarized, so macOS blocks a downloaded copy ("cannot be opened" / "is damaged"). After copying it to `/Applications`, remove the quarantine flag once:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 ### Permissions
 
-On first start the **Permissions** page lists what sniplite needs:
+On first start the **Permissions** page lists what Fastsnip needs:
 
 | Permission | Why |
 | --- | --- |
 | **Screen Recording** | to capture the screen |
 | **Accessibility** ("Device Control and Data Access" on macOS 27.0–27.2, "System & App Protection Override" from 27.3) | the F1–F12 shortcuts, and finding the parts of windows |
 
-Click **Allow…** on each: System Settings opens at the right page with sniplite in a panel beside it; drag sniplite into the list and turn it on. From macOS 27.3 the Accessibility list takes no dragged app: clicking **Allow…** first shows macOS's own prompt, which puts sniplite in the list; find it there (or add it with +), turn it on and confirm the system's prompt. System Settings then closes and the page comes back for the next one. The page stays until everything is allowed; sniplite restarts once after Screen Recording, which macOS needs. The page is also in the menu (Permissions…) and in Settings.
+Click **Allow…** on each: System Settings opens at the right page with Fastsnip in a panel beside it; drag Fastsnip into the list and turn it on. From macOS 27.3 the Accessibility list takes no dragged app: clicking **Allow…** first shows macOS's own prompt, which puts Fastsnip in the list; find it there (or add it with +), turn it on and confirm the system's prompt. System Settings then closes and the page comes back for the next one. The page stays until everything is allowed; Fastsnip restarts once after Screen Recording, which macOS needs. The page is also in the menu (Permissions…) and in Settings.
 
-macOS's own Accessibility prompt (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionPrompt`) is shown in one case only: the user clicks **Allow…** for Accessibility on macOS 27.3 or later. Never at start-up, after an install or update, from the menu bar, or when sniplite finds the permission taken back. Old entries are reset (`tccutil reset`) on that click too, never at start-up.
+macOS's own Accessibility prompt (`AXIsProcessTrustedWithOptions` with `kAXTrustedCheckOptionPrompt`) is shown in one case only: the user clicks **Allow…** for Accessibility on macOS 27.3 or later. Never at start-up, after an install or update, from the menu bar, or when Fastsnip finds the permission taken back. Old entries are reset (`tccutil reset`) on that click too, never at start-up.
 
 ## Shortcuts
 
@@ -89,7 +89,7 @@ The same as on Windows, with ⌘ in place of Ctrl. They can be changed in Settin
 | **Double-click** / **Esc** | Close a pin |
 | **⌘E** (on a pin) | Edit the pin with the capture tools |
 
-The F1–F12 shortcuts use the Accessibility permission: sniplite takes the keys bound to its shortcuts, so on a Mac keyboard F1 captures instead of dimming the screen.
+The F1–F12 shortcuts use the Accessibility permission: Fastsnip takes the keys bound to its shortcuts, so on a Mac keyboard F1 captures instead of dimming the screen.
 
 ## Build
 
@@ -97,20 +97,20 @@ Needs only the Xcode Command Line Tools (`xcode-select --install`); Xcode itself
 
 ```bash
 cd macos
-./build.sh          # -> build/sniplite.app (Apple Silicon + Intel)
-./build.sh --zip    # also build/sniplite_<version>_macos.zip
-dmg/make-dmg.sh build/sniplite.app build/sniplite.dmg   # the disk image (Finder arranges its window)
+./build.sh          # -> build/Fastsnip.app (Apple Silicon + Intel)
+./build.sh --zip    # also build/Fastsnip_<version>_mac.zip
+dmg/make-dmg.sh build/Fastsnip.app build/Fastsnip.dmg   # the disk image (Finder arranges its window)
 ./test.sh           # unit tests (Swift Testing)
 ```
 
 **Icon.** `Resources/AppIcon.icns` is made from `Resources/AppIcon.png` by `./make-icon.sh` (needs Python with Pillow): large sizes are stored once each, as compressed PNGs, and 16 and 32 px at 1x as ARGB (some macOS versions draw PNG there as noise), which keeps it about half the size of what `iconutil` writes. Run it again after changing the icon.
 
-**Signing.** By default the app is signed ad hoc. macOS then sees every build as a new app: its permissions must be granted again after each rebuild (sniplite removes the stale entries itself, so the list never shows one that no longer applies). To keep them across rebuilds, sign with a fixed identity:
+**Signing.** By default the app is signed ad hoc. macOS then sees every build as a new app: its permissions must be granted again after each rebuild (Fastsnip removes the stale entries itself, so the list never shows one that no longer applies). To keep them across rebuilds, sign with a fixed identity:
 
 - `./make-cert.sh` once creates a local signing certificate, "sniplite Local Signing", in your login keychain; `build.sh` uses it from then on. It is good only for signing on that Mac and can be deleted in Keychain Access.
 - Or `SIGN_ID="Developer ID Application: …" ./build.sh` with your own Apple certificate (needed to share the app without warnings, together with notarization).
 
-Diagnostics go to `~/Library/Logs/sniplite.log` (hotkeys, permissions, recognition time).
+Diagnostics go to `~/Library/Logs/Fastsnip.log` (hotkeys, permissions, recognition time).
 
 ## Not yet
 

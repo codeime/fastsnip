@@ -10,7 +10,7 @@ import CoreMedia
 /// far and the buttons, and a strip beside it shows the picture as it grows. Return (✓) copies it,
 /// Esc (✕) gives up; the keys are taken only while this runs.
 ///
-/// Frames come from a ScreenCaptureKit stream of that area alone, at its pixel size, sniplite's own
+/// Frames come from a ScreenCaptureKit stream of that area alone, at its pixel size, Fastsnip's own
 /// windows left out of it. The stream only hands over a frame when something on the screen changed,
 /// so while the page stands still nothing is done. Each frame goes to the `Stitcher`, on a queue of
 /// its own; the frames are not kept.
@@ -321,7 +321,7 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         p.becomesKeyOnlyIfNeeded = true
         p.ignoresMouseEvents = !mouse
         p.animationBehavior = .none
-        p.sharingType = .none                     // see inPictures; the stream leaves out all of sniplite's windows
+        p.sharingType = .none                     // see inPictures; the stream leaves out all of Fastsnip's windows
         return p
     }
 

@@ -46,7 +46,7 @@ enum OCR {
         return req
     }
 
-    /// Runs in the helper process (`sniplite --ocr-helper <image>`): prints one line per piece of
+    /// Runs in the helper process (`Fastsnip --ocr-helper <image>`): prints one line per piece of
     /// text, "x y w h<TAB>text" in pixels from the top left, then exits.
     static func helperMain(_ path: String) -> Int32 {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
@@ -108,7 +108,7 @@ enum OCR {
     }
 
     /// Recognizes in a child process: Vision keeps its models (over 100 MB) for the life of the
-    /// process that used them, so they go away with the helper instead of staying in sniplite.
+    /// process that used them, so they go away with the helper instead of staying in Fastsnip.
     /// A notice says it is reading, until done; no text, or a failure, is said here too, and
     /// `done` (on the main thread) is only called with text. With those notices off in Settings,
     /// no text or a failure is a beep.
@@ -133,7 +133,7 @@ enum OCR {
     private static func runHelper(_ img: CGImage) -> [(CGRect, String)]? {
         // uncompressed: a whole screen as PNG takes 150 ms to write and read, as TIFF 15; written
         // from the picture to the file, with no copy of it in memory (a long one is large)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sniplite-ocr-\(UUID().uuidString).tiff")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Fastsnip-ocr-\(UUID().uuidString).tiff")
         defer { try? FileManager.default.removeItem(at: url) }
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.tiff" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(dest, img, [kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFCompression: 1]] as CFDictionary)

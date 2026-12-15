@@ -1,11 +1,11 @@
 #!/bin/sh
-# Writes the notes of a sniplite for Mac release, in English and Chinese, to notes.md:
+# Writes the notes of a Fastsnip for Mac release, in English and Chinese, to notes.md:
 # what is new (from macos/release-notes/<version>.en.md and .zh.md, when they exist), then how to install.
 set -e
 V="$1"
 NEW_EN="macos/release-notes/$V.en.md"
 NEW_ZH="macos/release-notes/$V.zh.md"
-# a pre-release (1.1.0-beta.1) is offered only to sniplite's own pre-releases
+# a pre-release (1.1.0-beta.1) is offered only to Fastsnip's own pre-releases
 case "$V" in
   *-*)
     UPDATE_EN="This is a pre-release: download it by hand. Once on it, Settings › Updates offers the later pre-releases and releases."
@@ -23,12 +23,14 @@ esac
 
 macOS 14 or later, Apple Silicon and Intel.
 
-1. Download \`sniplite_${V}_macos.dmg\`, open it and drag \`sniplite.app\` to Applications (or download \`sniplite_${V}_macos.zip\`, unzip it and move \`sniplite.app\` there).
+1. Download \`Fastsnip_${V}_mac.dmg\`, open it and drag \`Fastsnip.app\` to Applications (or download \`Fastsnip_${V}_mac.zip\`, unzip it and move \`Fastsnip.app\` there).
 2. It is not notarized, so remove the quarantine flag once:
-   \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
+   \`xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"\`
 3. Open it and allow Screen Recording and Accessibility on its permissions page.
 
 $UPDATE_EN
+
+\`sniplite_${V}_macos.zip\` is only for the automatic update from sniplite, the name before Fastsnip; do not download it by hand.
 
 For Windows, download sniplite from the original repository: https://github.com/MrTangLuyao/sniplite/releases
 
@@ -41,12 +43,14 @@ NOTES
 
 需要 macOS 14 或更高版本，支持 Apple 芯片和 Intel。
 
-1. 下载 \`sniplite_${V}_macos.dmg\`，打开后把 \`sniplite.app\` 拖到"应用程序"（也可以下载 \`sniplite_${V}_macos.zip\`，解压后移过去）。
+1. 下载 \`Fastsnip_${V}_mac.dmg\`，打开后把 \`Fastsnip.app\` 拖到"应用程序"（也可以下载 \`Fastsnip_${V}_mac.zip\`，解压后移过去）。
 2. 没有经过苹果公证，运行一次下面的命令去掉隔离标记：
-   \`xattr -dr com.apple.quarantine "/Applications/sniplite.app"\`
+   \`xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"\`
 3. 打开后在权限页允许屏幕录制和辅助功能。
 
 $UPDATE_ZH
+
+\`sniplite_${V}_macos.zip\` 只供旧名 sniplite 的版本自动更新使用，无需手动下载。
 
 Windows 版请到原仓库下载：https://github.com/MrTangLuyao/sniplite/releases
 NOTES

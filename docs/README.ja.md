@@ -1,11 +1,13 @@
 > [!IMPORTANT]
-> **sniplite for Mac。** このリポジトリは **macOS** 版のみを管理しています（[`macos`](../macos/README.md)、[Releases](https://github.com/codeime/sniplite/releases/latest) からダウンロード）。**Windows** 版は元のリポジトリからダウンロードしてください：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
+> **Fastsnip for Mac。** このリポジトリは **macOS** 版のみを管理しています（[`macos`](../macos/README.md)、[Releases](https://github.com/codeime/sniplite/releases/latest) からダウンロード）。**Windows** 版は元のリポジトリからダウンロードしてください：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
+>
+> Fastsnip は 1.1.3 まで **sniplite for Mac** という名前でした。
 
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="sniplite のアイコン">
+<img src="../pics/macos/icon.png" width="96" alt="Fastsnip のアイコン">
 
-# sniplite
+# Fastsnip
 
 **とても軽くて速い、macOS のスクリーンショットとピン留めのツール**
 
@@ -36,16 +38,16 @@
 
 ## ダウンロード
 
-[Releases](https://github.com/codeime/sniplite/releases/latest) から `sniplite_<バージョン>_macos.zip` をダウンロードし、展開した `sniplite.app` を「アプリケーション」に移動します。macOS 14 Sonoma 以降が必要です。
+[Releases](https://github.com/codeime/sniplite/releases/latest) から `Fastsnip_<バージョン>_mac.zip` をダウンロードし、展開した `Fastsnip.app` を「アプリケーション」に移動します。macOS 14 Sonoma 以降が必要です。
 
-sniplite は Apple の公証を受けていないため、最初は macOS にブロックされます（「開けません」または「壊れています」）。「アプリケーション」に移したあと、一度だけ次を実行してください：
+Fastsnip は Apple の公証を受けていないため、最初は macOS にブロックされます（「開けません」または「壊れています」）。「アプリケーション」に移したあと、一度だけ次を実行してください：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 > [!TIP]
-> sniplite はメニューバー（四隅の枠と稲妻のアイコン）にあり、Dock には表示されません。初回起動時に必要な許可が表示されます：キャプチャ用の「画面収録」と、F1–F12 キーとウインドウの部品の検出用の「アクセシビリティ」です。
+> Fastsnip はメニューバー（四隅の枠と稲妻のアイコン）にあり、Dock には表示されません。初回起動時に必要な許可が表示されます：キャプチャ用の「画面収録」と、F1–F12 キーとウインドウの部品の検出用の「アクセシビリティ」です。
 
 ## 既定のショートカット
 
@@ -80,7 +82,7 @@ F1–F12 のショートカットにはアクセシビリティの許可が必�
 
 **アップデートのたびに許可し直す必要がありますか？**
 
-通常は必要です。sniplite はアドホック署名のため、macOS はバージョンごとに別のアプリとみなします。sniplite が古い項目を自動で消して許可の画面を開くので、もう一度リストにドラッグしてください。
+通常は必要です。Fastsnip はアドホック署名のため、macOS はバージョンごとに別のアプリとみなします。Fastsnip が古い項目を自動で消して許可の画面を開くので、もう一度リストにドラッグしてください。
 
 **キャプチャの文字を読み取るには？**
 
@@ -92,11 +94,11 @@ Settings › Capture で Text recognition をオンにし、ツールバーの�
 
 **設定とログはどこにありますか？**
 
-設定はアプリの環境設定にあります（`defaults read io.github.codeime.sniplite`）。ショートカット、許可、認識時間の簡単なログは `~/Library/Logs/sniplite.log` です。
+設定はアプリの環境設定にあります（`defaults read io.github.codeime.fastsnip`）。ショートカット、許可、認識時間の簡単なログは `~/Library/Logs/Fastsnip.log` です。
 
 **アンインストールするには？**
 
-メニューバーから終了し、「アプリケーション」から `sniplite.app` を削除します。設定も消すには `defaults delete io.github.codeime.sniplite` を実行し、システム設定の「プライバシーとセキュリティ」に残っていればそこからも削除してください。
+メニューバーから終了し、「アプリケーション」から `Fastsnip.app` を削除します。設定も消すには `defaults delete io.github.codeime.fastsnip` を実行し、システム設定の「プライバシーとセキュリティ」に残っていればそこからも削除してください。
 
 **Windows 版はありますか？**
 
@@ -104,7 +106,7 @@ Settings › Capture で Text recognition をオンにし、ツールバーの�
 
 ## 設定画面
 
-<img src="../pics/macos/settings.png" alt="Mac 版 sniplite の設定">
+<img src="../pics/macos/settings.png" alt="Mac 版 Fastsnip の設定">
 
 ## 自分でビルドする
 
@@ -112,8 +114,8 @@ Settings › Capture で Text recognition をオンにし、ツールバーの�
 
 ```bash
 cd macos
-./build.sh          # build/sniplite.app を作成（Apple シリコン + Intel）
-./build.sh --zip    # build/sniplite_<バージョン>_macos.zip も作成
+./build.sh          # build/Fastsnip.app を作成（Apple シリコン + Intel）
+./build.sh --zip    # build/Fastsnip_<バージョン>_mac.zip も作成
 ./test.sh           # ユニットテスト
 ```
 
@@ -125,6 +127,6 @@ cd macos
 
 ## サードパーティのオープンソース
 
-sniplite for Mac は macOS に入っている機能だけを使います。キャプチャは ScreenCaptureKit、ウインドウとその部品の検出はアクセシビリティ API、文字認識は Vision です。サードパーティのコードやモデルは含まれていません。
+Fastsnip for Mac は macOS に入っている機能だけを使います。キャプチャは ScreenCaptureKit、ウインドウとその部品の検出はアクセシビリティ API、文字認識は Vision です。サードパーティのコードやモデルは含まれていません。
 
 ドラッグで許可するパネルは、jaywcjlove さんの [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow)（MIT ライセンス）のやり方を参考に、AppKit で書き直したものです。

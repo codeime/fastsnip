@@ -27,9 +27,9 @@ final class TopRowKeys {
         guard Prefs.shared.topRowKeys else { stop(); return }
         if tap != nil { return }
         if !AXIsProcessTrusted() {
-            // sniplite's own page, never macOS's prompt (see Permission.promptForAccessibility)
+            // Fastsnip's own page, never macOS's prompt (see Permission.promptForAccessibility)
             if prompt { PermissionsWindow.show() }
-            // the permission is granted in System Settings while sniplite runs: start as soon as it is
+            // the permission is granted in System Settings while Fastsnip runs: start as soon as it is
             if retry == nil {
                 retry = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                     guard let self, AXIsProcessTrusted() else { return }

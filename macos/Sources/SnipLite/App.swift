@@ -4,12 +4,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     fileprivate(set) var status: NSStatusItem!
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        AppDelegate.moveFromOldID()
+        Rename.takeOver()
         Prefs.shared.applyTheme()
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = status.button {
             b.image = MenuBarIcon.image()
-            b.toolTip = "sniplite"
+            b.toolTip = "Fastsnip"
         }
         let menu = NSMenu()
         menu.delegate = self
@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(ClosureMenuItem(title: L.t("settings"), key: ",") { SettingsWindow.show() })
-        // only while something sniplite needs is not allowed: marked, with what is missing
+        // only while something Fastsnip needs is not allowed: marked, with what is missing
         // (Settings › Permissions shows them all the time)
         if !Permission.allRequiredGranted {
             let perm = ClosureMenuItem(title: L.t("permissions") + "…", key: "") { PermissionsWindow.show() }
@@ -112,21 +112,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (NSApp.delegate as? AppDelegate)?.status?.menu?.cancelTrackingWithoutAnimation()
     }
 
-    /// sniplite's app id was io.github.mrtangluyao.sniplite until 1.0.1. The first start under
-    /// the new one takes the settings over and removes the old id's permission entries, which
-    /// would otherwise stay in System Settings' lists, switched on but applying to nothing.
-    static let oldID = "io.github.mrtangluyao.sniplite"
-    private static func moveFromOldID() {
-        let d = UserDefaults.standard
-        guard Bundle.main.bundleIdentifier != oldID, !d.bool(forKey: "movedFromOldID") else { return }
-        if let old = d.persistentDomain(forName: oldID) {
-            for (k, v) in old where d.object(forKey: k) == nil { d.set(v, forKey: k) }
-            Log.write("settings taken over from \(oldID): \(old.count) values")
-        }
-        for p in Permission.allCases { p.resetEntry(for: oldID) }
-        d.set(true, forKey: "movedFromOldID")
-    }
-
     /// A quick capture was saved: the menu bar icon focuses and flashes,
     /// frame by frame (MenuBarIcon.snapFrame), then rests again.
     private static var snapTimer: Timer?
@@ -145,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Starts a new sniplite and quits this one (a new Screen Recording permission needs it). The
+    /// Starts a new Fastsnip and quits this one (a new Screen Recording permission needs it). The
     /// new one opens once this one is gone: earlier, `open` would only bring this one forward.
     static func relaunch() {
         let p = Process()

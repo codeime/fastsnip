@@ -1,11 +1,13 @@
 > [!IMPORTANT]
-> **sniplite for Mac.** Este repositorio solo mantiene la versión de **macOS** (en [`macos`](../macos/README.md); descárgala desde [Releases](https://github.com/codeime/sniplite/releases/latest)). Para **Windows**, descarga sniplite desde el repositorio original: [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+> **Fastsnip for Mac.** Este repositorio solo mantiene la versión de **macOS** (en [`macos`](../macos/README.md); descárgala desde [Releases](https://github.com/codeime/sniplite/releases/latest)). Para **Windows**, descarga sniplite desde el repositorio original: [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+>
+> Fastsnip se llamaba **sniplite for Mac** hasta la versión 1.1.3.
 
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="icono de sniplite">
+<img src="../pics/macos/icon.png" width="96" alt="icono de Fastsnip">
 
-# sniplite
+# Fastsnip
 
 **Una herramienta diminuta y rápida para capturar la pantalla y fijar imágenes en macOS**
 
@@ -36,16 +38,16 @@
 
 ## Descargar
 
-Descarga `sniplite_<versión>_macos.dmg` desde [Releases](https://github.com/codeime/sniplite/releases/latest), ábrelo y arrastra `sniplite.app` a Aplicaciones (o descarga el `.zip`, descomprímelo y mueve `sniplite.app` allí). Necesita macOS 14 Sonoma o posterior.
+Descarga `Fastsnip_<versión>_mac.dmg` desde [Releases](https://github.com/codeime/sniplite/releases/latest), ábrelo y arrastra `Fastsnip.app` a Aplicaciones (o descarga el `.zip`, descomprímelo y mueve `Fastsnip.app` allí). Necesita macOS 14 Sonoma o posterior.
 
-sniplite no está notarizada por Apple, así que al principio macOS la bloquea («no se puede abrir» o «está dañada»). Tras moverla a Aplicaciones, ejecuta una vez:
+Fastsnip no está notarizada por Apple, así que al principio macOS la bloquea («no se puede abrir» o «está dañada»). Tras moverla a Aplicaciones, ejecuta una vez:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 > [!TIP]
-> sniplite está en la barra de menús (cuatro esquinas y un rayo) y no tiene icono en el Dock. La primera vez muestra qué permitir: Grabación de pantalla para capturar, y Accesibilidad para las teclas F1–F12 y para encontrar las partes de las ventanas.
+> Fastsnip está en la barra de menús (cuatro esquinas y un rayo) y no tiene icono en el Dock. La primera vez muestra qué permitir: Grabación de pantalla para capturar, y Accesibilidad para las teclas F1–F12 y para encontrar las partes de las ventanas.
 
 ## Atajos predeterminados
 
@@ -70,7 +72,7 @@ Todos los atajos están en [el README de la versión de macOS](../macos/README.m
 
 ## Preguntas frecuentes
 
-**¿Por qué macOS dice que sniplite «no se puede abrir» o «está dañada»?**
+**¿Por qué macOS dice que Fastsnip «no se puede abrir» o «está dañada»?**
 
 No está notarizada por Apple. Ejecuta una vez el comando `xattr` de [Descargar](#descargar): quita la marca que macOS pone a los archivos descargados.
 
@@ -80,7 +82,7 @@ Los atajos F1–F12 necesitan el permiso de Accesibilidad (en macOS 27 se llama 
 
 **¿Hay que volver a dar los permisos tras actualizar?**
 
-Normalmente sí: sniplite está firmada ad hoc, así que macOS ve cada versión como una app nueva. sniplite borra sola las entradas antiguas y abre su página de permisos; vuelve a arrastrarla a la lista.
+Normalmente sí: Fastsnip está firmada ad hoc, así que macOS ve cada versión como una app nueva. Fastsnip borra sola las entradas antiguas y abre su página de permisos; vuelve a arrastrarla a la lista.
 
 **¿Cómo leo el texto de una captura?**
 
@@ -92,11 +94,11 @@ Unos 15–25 MB en reposo. Una captura solo guarda la imagen de la pantalla mien
 
 **¿Dónde están sus ajustes y su registro?**
 
-Los ajustes están en las preferencias de la app (`defaults read io.github.codeime.sniplite`); un registro breve de atajos, permisos y tiempos de reconocimiento está en `~/Library/Logs/sniplite.log`.
+Los ajustes están en las preferencias de la app (`defaults read io.github.codeime.fastsnip`); un registro breve de atajos, permisos y tiempos de reconocimiento está en `~/Library/Logs/Fastsnip.log`.
 
 **¿Cómo la desinstalo?**
 
-Ciérrala desde la barra de menús y borra `sniplite.app` de Aplicaciones. Para borrar también sus ajustes, ejecuta `defaults delete io.github.codeime.sniplite`; si sigue en Privacidad y seguridad de los Ajustes del Sistema, quítala también ahí.
+Ciérrala desde la barra de menús y borra `Fastsnip.app` de Aplicaciones. Para borrar también sus ajustes, ejecuta `defaults delete io.github.codeime.fastsnip`; si sigue en Privacidad y seguridad de los Ajustes del Sistema, quítala también ahí.
 
 **¿Hay versión para Windows?**
 
@@ -104,7 +106,7 @@ Sí, la original: [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite
 
 ## Ajustes
 
-<img src="../pics/macos/settings.png" alt="Los ajustes de sniplite para Mac">
+<img src="../pics/macos/settings.png" alt="Los ajustes de Fastsnip para Mac">
 
 ## Compilarlo tú mismo
 
@@ -112,8 +114,8 @@ Solo hacen falta las herramientas de línea de comandos de Xcode (`xcode-select 
 
 ```bash
 cd macos
-./build.sh          # -> build/sniplite.app (Apple Silicon + Intel)
-./build.sh --zip    # también build/sniplite_<versión>_macos.zip
+./build.sh          # -> build/Fastsnip.app (Apple Silicon + Intel)
+./build.sh --zip    # también build/Fastsnip_<versión>_mac.zip
 ./test.sh           # pruebas unitarias
 ```
 
@@ -125,6 +127,6 @@ El código está en `macos/Sources`, escrito en Swift con AppKit; la firma y un 
 
 ## Software libre de terceros
 
-sniplite para Mac solo usa lo que trae macOS: ScreenCaptureKit para capturar, la API de accesibilidad para encontrar las ventanas y sus partes, y Vision para leer el texto. No incluye código ni modelos de terceros.
+Fastsnip para Mac solo usa lo que trae macOS: ScreenCaptureKit para capturar, la API de accesibilidad para encontrar las ventanas y sus partes, y Vision para leer el texto. No incluye código ni modelos de terceros.
 
 El panel para autorizar arrastrando sigue el enfoque de [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow) de jaywcjlove (licencia MIT), reescrito con AppKit.

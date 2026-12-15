@@ -62,7 +62,7 @@ private let body = """
 /// finished last); drafts, pre-releases, other platforms' and zip-less ones are passed over.
 @Test func theHighestReleaseIsTaken() {
     func release(_ tag: String, zip: Bool = true, draft: Bool = false, pre: Bool = false) -> [String: Any] {
-        let name = "sniplite_\(tag.split(separator: "v").last ?? "")_macos.zip"
+        let name = "Fastsnip_\(tag.split(separator: "v").last ?? "")_mac.zip"
         return ["tag_name": tag, "draft": draft, "prerelease": pre, "html_url": "https://example.com/\(tag)", "body": "",
                 "assets": zip ? [["name": name, "browser_download_url": "https://example.com/\(name)", "size": 7]] : []]
     }
@@ -71,7 +71,7 @@ private let body = """
                 release("macos-v1.0.20", zip: false), release("v2.0.0")]
     let r = Updater.highest(list)
     #expect(r?.version == "1.0.16")
-    #expect(r?.zip.lastPathComponent == "sniplite_1.0.16_macos.zip" && r?.size == 7)
+    #expect(r?.zip.lastPathComponent == "Fastsnip_1.0.16_mac.zip" && r?.size == 7)
     #expect(Updater.highest([]) == nil)
 }
 
@@ -90,11 +90,55 @@ private let body = """
 @Test func betasGoToBetas() {
     func release(_ v: String, pre: Bool) -> [String: Any] {
         ["tag_name": "macos-v\(v)", "prerelease": pre, "html_url": "https://example.com/\(v)", "body": "",
-         "assets": [["name": "sniplite_\(v)_macos.zip", "browser_download_url": "https://example.com/\(v).zip", "size": 1]]]
+         "assets": [["name": "Fastsnip_\(v)_mac.zip", "browser_download_url": "https://example.com/\(v).zip", "size": 1]]]
     }
     let list = [release("1.0.17", pre: false), release("1.1.0-beta.1", pre: true), release("1.1.0-beta.2", pre: false)]
     #expect(Updater.highest(list)?.version == "1.0.17")           // a beta tag not marked as one is still a beta
     #expect(Updater.highest(list, betas: true)?.version == "1.1.0-beta.2")
     #expect(Updater.highest(list + [release("1.1.0", pre: false)], betas: true)?.version == "1.1.0")
     #expect(Updater.isPrerelease("1.1.0-beta.1") && !Updater.isPrerelease("1.0.17"))
+}
+
+/// Releases from before the new name, and the zip for sniplite's updater, are not Fastsnip's.
+@Test func theZipForSnipliteIsPassedOver() {
+    func release(_ v: String, _ names: [String]) -> [String: Any] {
+        ["tag_name": "macos-v\(v)", "html_url": "https://example.com/\(v)",
+         "assets": names.map { ["name": $0, "browser_download_url": "https://example.com/\($0)"] }]
+    }
+    let both = release("1.2.0", ["sniplite_1.2.0_macos.zip", "Fastsnip_1.2.0_mac.zip"])
+    #expect(Updater.highest([both])?.zip.lastPathComponent == "Fastsnip_1.2.0_mac.zip")
+    #expect(Updater.highest([release("1.1.3", ["sniplite_1.1.3_macos.zip"])]) == nil)
+}
+
+@Test func settingsAreTakenOverOnce() {
+    let old: [String: Any] = ["theme": "dark", "saveDir": "x", "moveLaunchAtLogin": true, "movedFromOldID": true]
+    let taken = Rename.settings(from: old, present: { $0 == "saveDir" })
+    #expect(taken.count == 1 && taken["theme"] as? String == "dark")
+}
+
+/// Fastsnip.app is put beside sniplite.app; an older one is replaced, a newer one or another app is not.
+@Test func fastsnipIsPutInPlace() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("rename-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    func app(_ folder: String, _ version: String, id: String = "a.b") throws -> URL {
+        let u = root.appendingPathComponent(folder).appendingPathComponent("Fastsnip.app")
+        try fm.createDirectory(at: u.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try (["CFBundleIdentifier": id, "CFBundleShortVersionString": version] as NSDictionary)
+            .write(to: u.appendingPathComponent("Contents/Info.plist"))
+        return u
+    }
+    func version(_ u: URL) -> String? {
+        NSDictionary(contentsOf: u.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
+    }
+    let new = try app("new", "1.2.0")
+    let empty = root.appendingPathComponent("empty")
+    try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+    #expect(version(try Rename.place(new, in: empty)) == "1.2.0")
+    #expect(try fm.contentsOfDirectory(atPath: empty.path) == ["Fastsnip.app"])
+    let older = try app("older", "1.1.0"), newer = try app("newer", "1.3.0"), other = try app("other", "1.0", id: "c.d")
+    #expect(version(try Rename.place(new, in: older.deletingLastPathComponent())) == "1.2.0")
+    #expect(version(try Rename.place(new, in: newer.deletingLastPathComponent())) == "1.3.0")
+    #expect(throws: (any Error).self) { try Rename.place(new, in: other.deletingLastPathComponent()) }
+    #expect(version(other) == "1.0")
 }

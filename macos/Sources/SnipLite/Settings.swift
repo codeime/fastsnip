@@ -93,7 +93,7 @@ final class Prefs {
         set { d.set(newValue, forKey: "noticePosition") }
     }
     /// Hidden (no switch in Settings), for reporting problems with the capture screen:
-    /// `defaults write io.github.codeime.sniplite captureCaptureScreen -bool true`. Then the capture
+    /// `defaults write io.github.codeime.fastsnip captureCaptureScreen -bool true`. Then the capture
     /// shortcut, pressed while the capture screen is open, saves the screen as it looks.
     var captureCaptureScreen: Bool { d.bool(forKey: "captureCaptureScreen") }
     /// The version the user chose to skip: not offered by itself.
@@ -116,13 +116,13 @@ final class Prefs {
     var storedGlass: Double {
         min(max(d.object(forKey: "toolbarGlass") as? Double ?? 0.2, Self.glassRange.lowerBound), Self.glassRange.upperBound)
     }
-    /// How sniplite looks, all of it: "system" (follows macOS), "light" or "dark". (Until 1.0.8 it
+    /// How Fastsnip looks, all of it: "system" (follows macOS), "light" or "dark". (Until 1.0.8 it
     /// was the capture toolbar's alone; kept under that name, so the choice made then stays.)
     var theme: String {
         get { d.string(forKey: "toolbarTheme") ?? "system" }
         set { d.set(newValue, forKey: "toolbarTheme"); applyTheme() }
     }
-    /// Every window, panel and menu of sniplite inherits it, at once.
+    /// Every window, panel and menu of Fastsnip inherits it, at once.
     func applyTheme() {
         switch theme {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -604,7 +604,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         for a in HotAction.allCases {
             let f = HotKeyField(Prefs.shared.hotkey(a), default: a.defaultKey)
             f.onChange = { [weak self, weak f] k in
-                // one of sniplite's own already, its feature on or off: said which, the old one kept
+                // one of Fastsnip's own already, its feature on or off: said which, the old one kept
                 if let k, let other = HotAction.using(k, but: a) {
                     f?.hotkey = Prefs.shared.hotkey(a)
                     HotKeyCenter.shared.registerAll()
@@ -638,7 +638,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
         // general
         let general = stack([
-            // how sniplite looks: the preview under them shows both
+            // how Fastsnip looks: the preview under them shows both
             section(L.t("secLook"), [
                 row(("circle.lefthalf.filled", .systemGray), L.t("theme"), nil,
                     popup([("system", L.t("themeSystem")), ("light", L.t("themeLight")), ("dark", L.t("themeDark"))],
@@ -775,9 +775,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         icon.translatesAutoresizingMaskIntoConstraints = false
         icon.widthAnchor.constraint(equalToConstant: 44).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        let name = NSTextField(labelWithString: "sniplite")
+        let name = NSTextField(labelWithString: "Fastsnip")
         name.font = .systemFont(ofSize: 17, weight: .bold)
-        let version = NSTextField(labelWithString: "sniplite for Mac · " + String(format: L.t("versionFmt"), Updater.current))
+        let version = NSTextField(labelWithString: "Fastsnip for Mac · " + String(format: L.t("versionFmt"), Updater.current))
         version.font = .systemFont(ofSize: 12)
         version.textColor = .secondaryLabelColor
         version.isSelectable = true
@@ -870,7 +870,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         if case .available = st { updateButton.keyEquivalent = "\r" } else { updateButton.keyEquivalent = "" }
     }
 
-    /// A date in sniplite's own language (not the system's region format).
+    /// A date in Fastsnip's own language (not the system's region format).
     private static func dateText(_ d: Date) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: L.current == .en ? "en" : L.current.rawValue)
@@ -1009,7 +1009,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     private let folderButton = NSButton(title: "", target: nil, action: nil)
 
-    /// The folder's name; the Desktop in sniplite's own language (the system names it in its own).
+    /// The folder's name; the Desktop in Fastsnip's own language (the system names it in its own).
     private func folderTitle() -> String {
         let folder = Prefs.shared.quickFolder.standardizedFileURL
         if folder == FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.standardizedFileURL {

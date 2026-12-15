@@ -1,9 +1,9 @@
 #!/bin/bash
-# Packs sniplite.app into a disk image whose window shows the two steps of installing it:
+# Packs Fastsnip.app into a disk image whose window shows the two steps of installing it:
 # drag it to Applications, then run, in Terminal, the command that removes the quarantine flag.
 # The background comes from render.sh; Finder arranges the window (the first run asks to let
 # the terminal control Finder).
-#   dmg/make-dmg.sh <sniplite.app> <out.dmg>
+#   dmg/make-dmg.sh <Fastsnip.app> <out.dmg>
 #
 # The window is 680 x 420 below its title bar, and nothing in it is outside that, so there is
 # never a scroll bar, even where Finder shows hidden files, every extension or the path bar:
@@ -13,7 +13,7 @@
 set -euo pipefail
 APP=$1 OUT=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
-VOL=sniplite
+VOL=Fastsnip
 BLANK=$(printf '\xe3\x85\xa4')          # U+3164, Hangul filler
 BG=".$BLANK"
 TMP=$(mktemp -d)
@@ -23,7 +23,7 @@ trap cleanup EXIT
 
 # what goes in
 mkdir -p "$TMP/stage/$BG"
-ditto "$APP" "$TMP/stage/sniplite.app"
+ditto "$APP" "$TMP/stage/Fastsnip.app"
 ln -s /Applications "$TMP/stage/Applications"
 cp "$HERE/background.tiff" "$TMP/stage/$BG/background.tiff"
 osascript -l JavaScript - "$TMP/stage/$BG" <<'JS' >/dev/null
@@ -45,7 +45,7 @@ detach() {   # Finder or Spotlight can hold the volume a moment longer
   for i in 1 2 3 4 5; do hdiutil detach "$DEV" -quiet && break; [ $i = 5 ] && hdiutil detach "$DEV" -force -quiet; sleep 2; done
   DEV=""
 }
-arrange() {   # <x y of sniplite.app> <x y of Applications> <x y of the background's folder>
+arrange() {   # <x y of Fastsnip.app> <x y of Applications> <x y of the background's folder>
 osascript - "$VOL" "$BG" "$@" <<'APPLESCRIPT'
 on run {vol, bg, p1, p2, p3, p4, p5, p6}
   -- the content is 680 x 420 below a title bar of 32 points
@@ -71,7 +71,7 @@ on run {vol, bg, p1, p2, p3, p4, p5, p6}
         set shows icon preview to false
       end tell
       set background picture of opts to file (bg & ":background.tiff")
-      set position of item "sniplite.app" to {p1 as integer, p2 as integer}
+      set position of item "Fastsnip.app" to {p1 as integer, p2 as integer}
       set position of item "Applications" to {p3 as integer, p4 as integer}
       set position of item bg to {p5 as integer, p6 as integer}
       close
@@ -94,7 +94,7 @@ placed() {   # where the items are, as Finder reads them from .DS_Store: x y x y
   osascript - "$VOL" "$BG" <<'APPLESCRIPT'
 on run {vol, bg}
   tell application "Finder" to tell disk vol
-    set {a, b, c} to {position of item "sniplite.app", position of item "Applications", position of item bg}
+    set {a, b, c} to {position of item "Fastsnip.app", position of item "Applications", position of item bg}
   end tell
   return (item 1 of a) & " " & (item 2 of a) & " " & (item 1 of b) & " " & (item 2 of b) & " " & (item 1 of c) & " " & (item 2 of c)
 end run

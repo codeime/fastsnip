@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- The DMG window's background, 680 x 420 points (render.sh draws it at 1x and 2x).
      Two cards, one for each step, alike. Finder draws the two icons of the first at 96 points,
-     their names about 66 points below their middles: sniplite.app at (180, 128), Applications
+     their names about 66 points below their middles: Fastsnip.app at (180, 128), Applications
      at (500, 128). The second shows the command to type in Terminal.
      With ?preview the icons are drawn here too. -->
 <html><head><meta charset="utf-8"><style>
@@ -48,7 +48,7 @@
 </style></head>
 <body>
   <div class="abs card c1"></div>
-  <div class="abs step s1"><span class="num">1</span><span class="t">把 sniplite 拖到「应用程序」</span><span class="e">Drag to Applications</span></div>
+  <div class="abs step s1"><span class="num">1</span><span class="t">把 Fastsnip 拖到「应用程序」</span><span class="e">Drag to Applications</span></div>
   <svg class="abs arrow" viewBox="0 0 176 70" fill="none">
     <defs>
       <linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#5b7cff" stop-opacity=".3"/><stop offset="1" stop-color="#5a46e0"/></linearGradient>
@@ -60,12 +60,12 @@
   <div class="abs card c2"></div>
   <div class="abs step s2"><span class="num">2</span><span class="t">在「终端」里运行一次</span><span class="e">Run once in Terminal</span></div>
   <div class="abs term">
-    <code><span class="p">$</span> <span class="k">xattr</span> -dr com.apple.quarantine <span class="f">/Applications/sniplite.app</span></code>
+    <code><span class="p">$</span> <span class="k">xattr</span> -dr com.apple.quarantine <span class="f">/Applications/Fastsnip.app</span></code>
   </div>
-  <div class="abs hint">打开「终端」（应用程序 › 实用工具），输入这行命令并按回车，然后打开 sniplite 按提示授权<br><b>Type it in Terminal</b> (Applications › Utilities) and press Return, then open sniplite to allow it</div>
+  <div class="abs hint">打开「终端」（应用程序 › 实用工具），输入这行命令并按回车，然后打开 Fastsnip 按提示授权<br><b>Type it in Terminal</b> (Applications › Utilities) and press Return, then open Fastsnip to allow it</div>
 
   <img class="icon pv" src="preview-assets/app.png" style="left:180px; top:128px">
-  <div class="label pv" style="left:180px; top:186px">sniplite.app</div>
+  <div class="label pv" style="left:180px; top:186px">Fastsnip.app</div>
   <img class="icon pv" src="preview-assets/apps.png" style="left:500px; top:128px">
   <div class="label pv" style="left:500px; top:186px">Applications</div>
   <script>if (location.search.includes("preview")) document.body.classList.add("preview")</script>

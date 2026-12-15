@@ -1,11 +1,13 @@
 > [!IMPORTANT]
-> **sniplite for Mac.** 이 저장소는 **macOS** 버전만 관리합니다([`macos`](../macos/README.md), [Releases](https://github.com/codeime/sniplite/releases/latest)에서 다운로드). **Windows** 버전은 원래 저장소에서 다운로드하세요: [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+> **Fastsnip for Mac.** 이 저장소는 **macOS** 버전만 관리합니다([`macos`](../macos/README.md), [Releases](https://github.com/codeime/sniplite/releases/latest)에서 다운로드). **Windows** 버전은 원래 저장소에서 다운로드하세요: [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+>
+> Fastsnip은 1.1.3까지 **sniplite for Mac**이라는 이름이었습니다.
 
 <div align="center">
 
-<img src="../pics/macos/icon.png" width="96" alt="sniplite 아이콘">
+<img src="../pics/macos/icon.png" width="96" alt="Fastsnip 아이콘">
 
-# sniplite
+# Fastsnip
 
 **아주 가볍고 빠른 macOS 화면 캡처·고정 도구**
 
@@ -36,16 +38,16 @@
 
 ## 다운로드
 
-[Releases](https://github.com/codeime/sniplite/releases/latest)에서 `sniplite_<버전>_macos.dmg`를 내려받아 열고 `sniplite.app`을 "응용 프로그램"으로 끌어다 놓으세요(또는 `.zip`을 내려받아 압축을 풀고 옮겨도 됩니다). macOS 14 Sonoma 이상이 필요합니다.
+[Releases](https://github.com/codeime/sniplite/releases/latest)에서 `Fastsnip_<버전>_mac.dmg`를 내려받아 열고 `Fastsnip.app`을 "응용 프로그램"으로 끌어다 놓으세요(또는 `.zip`을 내려받아 압축을 풀고 옮겨도 됩니다). macOS 14 Sonoma 이상이 필요합니다.
 
-sniplite는 Apple 공증을 받지 않아 처음에는 macOS가 막습니다("열 수 없음" 또는 "손상됨"). "응용 프로그램"으로 옮긴 뒤 한 번 실행하세요:
+Fastsnip는 Apple 공증을 받지 않아 처음에는 macOS가 막습니다("열 수 없음" 또는 "손상됨"). "응용 프로그램"으로 옮긴 뒤 한 번 실행하세요:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/sniplite.app"
+xattr -dr com.apple.quarantine "/Applications/Fastsnip.app"
 ```
 
 > [!TIP]
-> sniplite는 메뉴 막대(네 모서리 틀과 번개 아이콘)에 있고 Dock에는 나타나지 않습니다. 처음 실행하면 필요한 권한을 보여 줍니다: 캡처를 위한 "화면 기록"과, F1–F12 키와 창 안의 요소를 찾기 위한 "손쉬운 사용"입니다.
+> Fastsnip는 메뉴 막대(네 모서리 틀과 번개 아이콘)에 있고 Dock에는 나타나지 않습니다. 처음 실행하면 필요한 권한을 보여 줍니다: 캡처를 위한 "화면 기록"과, F1–F12 키와 창 안의 요소를 찾기 위한 "손쉬운 사용"입니다.
 
 ## 기본 단축키
 
@@ -80,7 +82,7 @@ F1–F12 단축키에는 손쉬운 사용 권한이 필요합니다(macOS 27에�
 
 **업데이트할 때마다 권한을 다시 줘야 하나요?**
 
-보통은 그렇습니다. sniplite는 애드혹 서명이라 macOS가 버전마다 다른 앱으로 봅니다. sniplite가 예전 항목을 알아서 지우고 권한 화면을 열어 주니, 다시 목록으로 끌어다 놓으세요.
+보통은 그렇습니다. Fastsnip는 애드혹 서명이라 macOS가 버전마다 다른 앱으로 봅니다. Fastsnip가 예전 항목을 알아서 지우고 권한 화면을 열어 주니, 다시 목록으로 끌어다 놓으세요.
 
 **캡처의 글자는 어떻게 읽나요?**
 
@@ -92,11 +94,11 @@ Settings › Capture에서 Text recognition을 켠 뒤, 도구 막대의 글자 
 
 **설정과 로그는 어디에 있나요?**
 
-설정은 앱의 환경설정에 있습니다(`defaults read io.github.codeime.sniplite`). 단축키, 권한, 인식 시간에 대한 짧은 로그는 `~/Library/Logs/sniplite.log`에 있습니다.
+설정은 앱의 환경설정에 있습니다(`defaults read io.github.codeime.fastsnip`). 단축키, 권한, 인식 시간에 대한 짧은 로그는 `~/Library/Logs/Fastsnip.log`에 있습니다.
 
 **어떻게 제거하나요?**
 
-메뉴 막대에서 종료하고 "응용 프로그램"에서 `sniplite.app`을 지우세요. 설정까지 지우려면 `defaults delete io.github.codeime.sniplite`를 실행하고, 시스템 설정의 "개인정보 보호 및 보안"에 남아 있으면 거기서도 지우세요.
+메뉴 막대에서 종료하고 "응용 프로그램"에서 `Fastsnip.app`을 지우세요. 설정까지 지우려면 `defaults delete io.github.codeime.fastsnip`를 실행하고, 시스템 설정의 "개인정보 보호 및 보안"에 남아 있으면 거기서도 지우세요.
 
 **Windows 버전이 있나요?**
 
@@ -104,7 +106,7 @@ Settings › Capture에서 Text recognition을 켠 뒤, 도구 막대의 글자 
 
 ## 설정 화면
 
-<img src="../pics/macos/settings.png" alt="Mac용 sniplite 설정">
+<img src="../pics/macos/settings.png" alt="Mac용 Fastsnip 설정">
 
 ## 직접 빌드하기
 
@@ -112,8 +114,8 @@ Xcode 명령줄 도구만 있으면 됩니다(`xcode-select --install`). Xcode �
 
 ```bash
 cd macos
-./build.sh          # build/sniplite.app 생성 (Apple 실리콘 + Intel)
-./build.sh --zip    # build/sniplite_<버전>_macos.zip도 생성
+./build.sh          # build/Fastsnip.app 생성 (Apple 실리콘 + Intel)
+./build.sh --zip    # build/Fastsnip_<버전>_mac.zip도 생성
 ./test.sh           # 단위 테스트
 ```
 
@@ -125,6 +127,6 @@ cd macos
 
 ## 서드파티 오픈 소스
 
-sniplite for Mac은 macOS에 들어 있는 기능만 씁니다. 캡처는 ScreenCaptureKit, 창과 그 안의 요소 찾기는 손쉬운 사용 API, 글자 인식은 Vision을 사용합니다. 서드파티 코드나 모델은 포함되어 있지 않습니다.
+Fastsnip for Mac은 macOS에 들어 있는 기능만 씁니다. 캡처는 ScreenCaptureKit, 창과 그 안의 요소 찾기는 손쉬운 사용 API, 글자 인식은 Vision을 사용합니다. 서드파티 코드나 모델은 포함되어 있지 않습니다.
 
 드래그로 허용하는 패널은 jaywcjlove의 [PermissionFlow](https://github.com/jaywcjlove/PermissionFlow)(MIT 라이선스) 방식을 참고해 AppKit으로 다시 작성했습니다.

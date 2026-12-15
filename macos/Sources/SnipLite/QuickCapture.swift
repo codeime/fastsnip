@@ -29,11 +29,11 @@ enum QuickCapture {
         }
     }
 
-    /// sniplite_<date>_<time>.png in the folder; a number added if that name is taken.
+    /// Fastsnip_<date>_<time>.png in the folder; a number added if that name is taken.
     static func save(_ shot: DisplayShot) throws -> URL {
         let folder = Prefs.shared.quickFolder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let base = "sniplite_\(FileName.stamp())"
+        let base = "Fastsnip_\(FileName.stamp())"
         var url = folder.appendingPathComponent(base + ".png")
         var n = 2
         while FileManager.default.fileExists(atPath: url.path) {
@@ -48,7 +48,7 @@ enum QuickCapture {
         return url
     }
 
-    /// The folder in sniplite's language (the Desktop), then the file name.
+    /// The folder in Fastsnip's language (the Desktop), then the file name.
     static func place(of file: URL) -> String {
         let folder = file.deletingLastPathComponent().standardizedFileURL
         let name = folder == FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.standardizedFileURL

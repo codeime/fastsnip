@@ -1,8 +1,8 @@
 import AppKit
 import ScreenCaptureKit
 
-/// The permissions sniplite asks for, granted by dragging sniplite into the list in System Settings
-/// (for Accessibility from macOS 27.3: macOS's own prompt, then switching sniplite on in the list).
+/// The permissions Fastsnip asks for, granted by dragging Fastsnip into the list in System Settings
+/// (for Accessibility from macOS 27.3: macOS's own prompt, then switching Fastsnip on in the list).
 /// The approach (a floating panel under the System Settings window holding the app to drag) follows
 /// PermissionFlow by jaywcjlove (MIT, https://github.com/jaywcjlove/PermissionFlow), rewritten in
 /// AppKit so the app builds with the Command Line Tools alone.
@@ -28,8 +28,8 @@ enum Permission: CaseIterable {
         }
     }
 
-    /// Whether System Settings takes sniplite dragged into the Accessibility list. From macOS 27.3
-    /// that list (renamed System & App Protection Override) refuses dropped apps: sniplite then asks
+    /// Whether System Settings takes Fastsnip dragged into the Accessibility list. From macOS 27.3
+    /// that list (renamed System & App Protection Override) refuses dropped apps: Fastsnip then asks
     /// macOS to put itself in the list (`promptForAccessibility`) and the user switches it on.
     /// Every page that talks about the Accessibility permission goes by this.
     static func supportsDrag(major: Int, minor: Int) -> Bool { major < 27 || (major == 27 && minor < 3) }
@@ -41,7 +41,7 @@ enum Permission: CaseIterable {
         return supportsDrag(major: major, minor: minor) ? "deviceControl" : "appProtection"
     }
 
-    /// On this Mac: whether the guide for this permission drags sniplite into the list.
+    /// On this Mac: whether the guide for this permission drags Fastsnip into the list.
     /// Screen Recording keeps its drag; only the Accessibility list changed in 27.3.
     var usesDrag: Bool {
         guard self == .accessibility else { return true }
@@ -52,12 +52,12 @@ enum Permission: CaseIterable {
     /// The footer of the permissions page, and its icon: how the lists are filled on this Mac.
     static func footerKey(drag: Bool) -> String { drag ? "permDrag" : "permPrompt" }
 
-    /// Asks macOS to show its own Accessibility prompt, which also puts sniplite in the list.
+    /// Asks macOS to show its own Accessibility prompt, which also puts Fastsnip in the list.
     ///
     /// Only ever called when the user clicks an "Allow…" button (or "Ask again" on the guide) for
     /// Accessibility, and only on macOS 27.3 or later. Never at start-up, after an install or an
-    /// update, from the menu bar, or when sniplite notices the permission was taken back: there,
-    /// sniplite shows its own permissions page and waits for the user.
+    /// update, from the menu bar, or when Fastsnip notices the permission was taken back: there,
+    /// Fastsnip shows its own permissions page and waits for the user.
     static func promptForAccessibility() {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let trusted = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
@@ -74,10 +74,10 @@ enum Permission: CaseIterable {
     }
 
     /// The system's answer. It can stay false until a restart after the permission is switched on;
-    /// the guide notices that moment itself (see `liveScreenGrant`) and sniplite then restarts.
+    /// the guide notices that moment itself (see `liveScreenGrant`) and Fastsnip then restarts.
     static var screenRecordingGranted: Bool { CGPreflightScreenCaptureAccess() || liveScreenGrant }
 
-    /// Set by the guide when Screen Recording was switched on while sniplite runs.
+    /// Set by the guide when Screen Recording was switched on while Fastsnip runs.
     static var liveScreenGrant = false
 
     /// How many windows of other apps show their titles. Without Screen Recording only a few
@@ -97,11 +97,11 @@ enum Permission: CaseIterable {
     /// The TCC service of this permission, for tccutil.
     var tccService: String { self == .screenRecording ? "ScreenCapture" : "Accessibility" }
 
-    /// Removes sniplite's own entry for this permission. After a rebuild with another signature
-    /// the old entry stays in the list, switched on, yet no longer applies to this sniplite, and
-    /// a new one cannot be added beside it; without it the user just drags sniplite in again.
+    /// Removes Fastsnip's own entry for this permission. After a rebuild with another signature
+    /// the old entry stays in the list, switched on, yet no longer applies to this Fastsnip, and
+    /// a new one cannot be added beside it; without it the user just drags Fastsnip in again.
     /// Run when the user starts the guide, never at start-up (a permission can read as off for a
-    /// moment there, and resetting it would throw a good entry away), and only with sniplite's own
+    /// moment there, and resetting it would throw a good entry away), and only with Fastsnip's own
     /// id from a real app bundle (a bare `swift run` binary has none, or another one).
     func resetStaleEntry() {
         guard let id = Bundle.main.bundleIdentifier, id == Self.bundleID,
@@ -109,10 +109,10 @@ enum Permission: CaseIterable {
         resetEntry(for: id)
     }
 
-    /// sniplite's app id (build.sh writes it into Info.plist).
-    static let bundleID = "io.github.codeime.sniplite"
+    /// Fastsnip's app id (build.sh writes it into Info.plist).
+    static let bundleID = "io.github.codeime.fastsnip"
 
-    /// Removes this permission's entry for an app id (this one, or the id sniplite had before).
+    /// Removes this permission's entry for an app id (this one, or the id Fastsnip had before).
     func resetEntry(for id: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
@@ -234,7 +234,7 @@ private final class Pill: NSView {
     }
 }
 
-/// The permissions page: what sniplite needs, why, and a button for each that opens System
+/// The permissions page: what Fastsnip needs, why, and a button for each that opens System
 /// Settings with the drag panel. Closes by itself once everything needed is allowed.
 final class PermissionsWindow: NSWindowController, NSWindowDelegate {
     static var shared: PermissionsWindow?
@@ -274,8 +274,8 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.isMovableByWindowBackground = true
         w.isReleasedWhenClosed = false
-        w.title = "sniplite " + L.t("permissions")
-        // sniplite has no Dock icon, so macOS does not switch desktops to bring this page back:
+        w.title = "Fastsnip " + L.t("permissions")
+        // Fastsnip has no Dock icon, so macOS does not switch desktops to bring this page back:
         // the page comes to the desktop the user is on instead (System Settings may be on another)
         w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         super.init(window: w)
@@ -508,9 +508,9 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
 
 // MARK: - the panel beside System Settings
 
-/// Opens a privacy page of System Settings and keeps a small panel under its window: sniplite's
+/// Opens a privacy page of System Settings and keeps a small panel under its window: Fastsnip's
 /// icon to drag into the list, or (Accessibility from macOS 27.3) the steps to switch it on. When
-/// the permission is granted, the panel and System Settings close and sniplite comes back to the
+/// the permission is granted, the panel and System Settings close and Fastsnip comes back to the
 /// front; while System Settings is on another desktop, the panel hides.
 final class PermissionGuide {
     private static var current: PermissionGuide?
@@ -540,7 +540,7 @@ final class PermissionGuide {
     /// `from`: where the panel sets out (the button that was clicked, in screen coordinates);
     /// without it, the middle of the screen.
     /// Called only from the user's click on "Allow…". On macOS 27.3+ for Accessibility, where the
-    /// list takes no dragged app, macOS's own prompt comes first (it puts sniplite in the list),
+    /// list takes no dragged app, macOS's own prompt comes first (it puts Fastsnip in the list),
     /// then System Settings opens at the page.
     static func start(_ p: Permission, from: CGPoint? = nil, onGranted: @escaping () -> Void) {
         stop(closeSettings: false)
@@ -828,10 +828,10 @@ final class PermissionGuide {
     }
 }
 
-/// The panel beside System Settings: a title, three numbered steps, and sniplite as a row like the
+/// The panel beside System Settings: a title, three numbered steps, and Fastsnip as a row like the
 /// ones in the list, glowing. Where the list takes a dragged app, a hand keeps dragging the row
-/// toward it; where it does not (Accessibility from macOS 27.3), the row holds sniplite's name and a
-/// button that asks macOS for its prompt again, and the steps say to find sniplite and switch it on.
+/// toward it; where it does not (Accessibility from macOS 27.3), the row holds Fastsnip's name and a
+/// button that asks macOS for its prompt again, and the steps say to find Fastsnip and switch it on.
 private final class DragPanelView: NSVisualEffectView {
     enum Direction { case up, left, right }
     private let drag: Bool
@@ -1046,7 +1046,7 @@ private final class DragPanelView: NSVisualEffectView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// sniplite as a list row (icon, name, handle), dragged as the .app file into System Settings.
+/// Fastsnip as a list row (icon, name, handle), dragged as the .app file into System Settings.
 final class AppDragRow: NSView, NSDraggingSource {
     private let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
     private var hover = false { didSet { needsDisplay = true } }
@@ -1080,7 +1080,7 @@ final class AppDragRow: NSView, NSDraggingSource {
         path.stroke()
 
         icon.draw(in: NSRect(x: 10, y: (bounds.height - 28) / 2, width: 28, height: 28))
-        let name = NSAttributedString(string: "sniplite", attributes: [
+        let name = NSAttributedString(string: "Fastsnip", attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor])
         let nh = name.size().height
         name.draw(at: NSPoint(x: 46, y: (bounds.height - nh) / 2))
@@ -1119,7 +1119,7 @@ final class AppDragRow: NSView, NSDraggingSource {
     }
 }
 
-/// sniplite as a list row (icon, name) with a button that asks macOS for its Accessibility prompt
+/// Fastsnip as a list row (icon, name) with a button that asks macOS for its Accessibility prompt
 /// again, for the lists that take no dragged app (macOS 27.3 and later).
 final class AppPromptRow: NSView {
     init() {
@@ -1130,7 +1130,7 @@ final class AppPromptRow: NSView {
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        let name = NSTextField(labelWithString: "sniplite")
+        let name = NSTextField(labelWithString: "Fastsnip")
         name.font = .systemFont(ofSize: 13, weight: .medium)
         let again = NSButton(title: L.t("promptAgain"), target: self, action: #selector(askAgain))
         again.bezelStyle = .push
@@ -1153,8 +1153,8 @@ final class AppPromptRow: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// The user's click: the one other time sniplite asks for macOS's prompt. macOS shows it only
-    /// for an app not in the list yet, and the first prompt has put sniplite there: its entry is
+    /// The user's click: the one other time Fastsnip asks for macOS's prompt. macOS shows it only
+    /// for an app not in the list yet, and the first prompt has put Fastsnip there: its entry is
     /// removed first (the guide is up only while the permission is not granted).
     @objc private func askAgain() {
         guard !Permission.accessibility.granted else { return }

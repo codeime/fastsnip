@@ -1,6 +1,6 @@
 import AppKit
 
-/// sniplite's notices, all alike: a banner like a macOS notification, at the place chosen
+/// Fastsnip's notices, all alike: a banner like a macOS notification, at the place chosen
 /// in Settings (one for all of them). One shows at a time; a new one takes the last one's place.
 enum Notice {
     /// What a banner is about, shown at its right.

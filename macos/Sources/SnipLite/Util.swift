@@ -21,7 +21,7 @@ enum Saver {
 
     static func save(_ img: CGImage, size: CGSize) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "sniplite_\(FileName.stamp()).png"
+        panel.nameFieldStringValue = "Fastsnip_\(FileName.stamp()).png"
         panel.allowedContentTypes = [.png, .jpeg]
         panel.directoryURL = lastDir ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
         panel.level = .floating
@@ -67,10 +67,10 @@ enum TextInput {
     }
 }
 
-/// Diagnostics in ~/Library/Logs/sniplite.log (kept small: started over above 256 KB).
+/// Diagnostics in ~/Library/Logs/Fastsnip.log (kept small: started over above 256 KB).
 enum Log {
     private static let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
-        .appendingPathComponent("Logs/sniplite.log")
+        .appendingPathComponent("Logs/Fastsnip.log")
     fileprivate static let q = DispatchQueue(label: "sniplite.log")
 
     static func write(_ s: String) {
@@ -93,9 +93,9 @@ extension Log {
     static func flush() { q.sync {} }
 }
 
-/// The capture screens cover every display: if sniplite stopped responding while they are up,
+/// The capture screens cover every display: if Fastsnip stopped responding while they are up,
 /// nothing on the Mac could be used. While a capture is open, a thread of its own checks every
-/// second that the main thread still answers; after 6 s without an answer sniplite quits, which
+/// second that the main thread still answers; after 6 s without an answer Fastsnip quits, which
 /// takes the capture screens away (the system's own Force Quit would be under them), and opens
 /// again.
 final class Watchdog {
@@ -131,7 +131,7 @@ final class Watchdog {
         }
     }
 
-    /// Quits at once and opens sniplite again. Nothing here may wait on the stuck main thread:
+    /// Quits at once and opens Fastsnip again. Nothing here may wait on the stuck main thread:
     /// the new one is started with posix_spawn, and _exit skips the clean-up an exit would run.
     private func giveUp() -> Never {
         Log.write("watchdog: no answer from the main thread for 6 s during a capture, quitting")

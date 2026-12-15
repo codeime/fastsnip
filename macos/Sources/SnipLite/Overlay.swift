@@ -66,7 +66,7 @@ final class CaptureSession {
             Clipboard.copy(shot.image, size: s.frame.size)
             guard let png = rep.representation(using: .png, properties: [:]),
                   let desk = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { NSSound.beep(); return }
-            let url = desk.appendingPathComponent("sniplite_capture_screen_\(FileName.stamp()).png")
+            let url = desk.appendingPathComponent("Fastsnip_capture_screen_\(FileName.stamp()).png")
             do {
                 try png.write(to: url)
                 Log.write("capture screen saved: \(url.lastPathComponent)")
@@ -82,7 +82,7 @@ final class CaptureSession {
     @MainActor
     private func show(_ shots: [DisplayShot]) {
         let mouse = NSEvent.mouseLocation
-        // sniplite's own menu, open when the shortcut was pressed: it is in the picture already;
+        // Fastsnip's own menu, open when the shortcut was pressed: it is in the picture already;
         // closed, so the capture screen gets the mouse
         AppDelegate.closeMenu()
         Notice.hide()                                  // one that came up meanwhile: they are above this
@@ -131,7 +131,7 @@ final class CaptureSession {
     }
 
     /// A capture frees its screen images (tens of MB), which malloc may keep cached for reuse;
-    /// Activity Monitor counts that against sniplite. Info.plist turns the large-block cache off
+    /// Activity Monitor counts that against Fastsnip. Info.plist turns the large-block cache off
     /// (LSEnvironment MallocLargeCache=0); this also hands back what other caches keep.
     static func releaseMemory() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
@@ -141,7 +141,7 @@ final class CaptureSession {
     }
 }
 
-/// A panel that takes the keyboard without making sniplite the active app, so it works the
+/// A panel that takes the keyboard without making Fastsnip the active app, so it works the
 /// same from a hotkey (when another app is active) as from the menu.
 final class OverlayWindow: NSPanel {
     let overlay: OverlayView
@@ -204,7 +204,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var phase: Phase = .select {
         // Choosing an area, the capture screen is above open menus (they are in the picture).
         // Once an area is chosen they have closed: every screen (the one editing and the quiet
-        // ones) goes down to just above the menu bar, so what sniplite opens over them while
+        // ones) goes down to just above the menu bar, so what Fastsnip opens over them while
         // editing (a question, tooltips, the input method's candidates) shows above them.
         didSet {
             window?.level = phase == .select ? OverlayWindow.selectLevel : OverlayWindow.editLevel

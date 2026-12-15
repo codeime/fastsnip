@@ -1,6 +1,8 @@
-# sniplite for Mac: a tag "macos-v<version>" (e.g. macos-v1.0.0, or macos-v1.1.0-beta.1 for a pre-release) builds the app, runs the tests
-# and publishes sniplite_<version>_macos.zip (what the app updates itself from) and
-# sniplite_<version>_macos.dmg (to install by hand, made by macos/dmg/make-dmg.sh) as a GitHub release, with notes in English and
+# Fastsnip for Mac: a tag "macos-v<version>" (e.g. macos-v1.0.0, or macos-v1.1.0-beta.1 for a pre-release) builds the app, runs the tests
+# and publishes Fastsnip_<version>_mac.zip (what the app updates itself from),
+# sniplite_<version>_macos.zip (what versions from before the new name update from; keep it, see
+# macos/Sources/SnipLite/Rename.swift) and
+# Fastsnip_<version>_mac.dmg (to install by hand, made by macos/dmg/make-dmg.sh) as a GitHub release, with notes in English and
 # Chinese (.github/release-notes.sh). Run by hand with a tag, it rewrites that release's notes.
 # Either way the highest version is left marked as the latest release.
 name: macOS release
@@ -41,7 +43,7 @@ jobs:
       - name: Disk image
         working-directory: macos
         continue-on-error: true
-        run: dmg/make-dmg.sh build/sniplite.app "build/sniplite_${VERSION}_macos.dmg"
+        run: dmg/make-dmg.sh build/Fastsnip.app "build/Fastsnip_${VERSION}_mac.dmg"
 
       - name: Release
         env:
@@ -49,13 +51,13 @@ jobs:
         run: |
           .github/release-notes.sh "$VERSION"
           # a version with a pre-release part (1.1-beta.1) is published as a pre-release: only
-          # sniplite's own pre-releases are offered it, and it never becomes the latest
+          # Fastsnip's own pre-releases are offered it, and it never becomes the latest
           pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
-          files=("macos/build/sniplite_${VERSION}_macos.zip")
-          dmg="macos/build/sniplite_${VERSION}_macos.dmg"
-          if [ -f "$dmg" ]; then files+=("$dmg"); else echo "::warning::no disk image, the release has the zip alone"; fi
+          files=("macos/build/Fastsnip_${VERSION}_mac.zip" "macos/build/sniplite_${VERSION}_macos.zip")
+          dmg="macos/build/Fastsnip_${VERSION}_mac.dmg"
+          if [ -f "$dmg" ]; then files+=("$dmg"); else echo "::warning::no disk image, the release has the zips alone"; fi
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
-            --title "sniplite for Mac ${VERSION}" --notes-file notes.md $pre
+            --title "Fastsnip for Mac ${VERSION}" --notes-file notes.md $pre
           # releases tagged close together can finish out of order, and GitHub takes the one
           # finished last for the latest: the highest version is made the latest
           newest=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
