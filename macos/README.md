@@ -38,7 +38,7 @@ This repository maintains only the macOS version. For Windows, download sniplite
 
 ## Install
 
-Download `Fastsnip_<version>_mac.dmg` from [Releases](https://github.com/codeime/sniplite/releases/latest), open it and drag `Fastsnip.app` to Applications (or download the `.zip`, unzip it and move `Fastsnip.app` there). Or build it (below), then copy `build/Fastsnip.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
+Download `Fastsnip_<version>_mac.dmg` from [Releases](https://github.com/codeime/fastsnip/releases/latest), open it and drag `Fastsnip.app` to Applications (or download the `.zip`, unzip it and move `Fastsnip.app` there). Or build it (below), then copy `build/Fastsnip.app` to `/Applications` and open it. The icon (four corner marks with a bolt) appears in the menu bar; there is no Dock icon.
 
 Fastsnip is not signed with an Apple Developer ID or notarized, so macOS blocks a downloaded copy ("cannot be opened" / "is damaged"). After copying it to `/Applications`, remove the quarantine flag once:
 

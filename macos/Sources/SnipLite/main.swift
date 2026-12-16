@@ -9,6 +9,7 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--ocr-helper
 MainActor.assumeIsolated {
     if let fastsnip = Rename.carried {
         Rename.handOver(fastsnip)
+        Log.flush()
         exit(0)
     }
 }

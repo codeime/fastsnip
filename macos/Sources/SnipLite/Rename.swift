@@ -46,6 +46,8 @@ enum Rename {
             UserDefaults.standard.set(true, forKey: loginKey)
             try? SMAppService.mainApp.unregister()
         }
+        // its permission entries: here, since tccutil knows only the apps that are there
+        if let id = Bundle.main.bundleIdentifier { Permission.allCases.forEach { $0.resetEntry(for: id) } }
         UserDefaults.standard.synchronize()
         Log.write("sniplite is now Fastsnip: \(dest.path)")
         let p = Process()
@@ -82,8 +84,9 @@ enum Rename {
 
     /// The first start of Fastsnip: takes over the settings kept under the old id, and whether it opens
     /// at login, and removes the old ids' permission entries, which would otherwise stay in System
-    /// Settings' lists, switched on but applying to nothing. A sniplite still running is asked to
-    /// quit: both would answer the same shortcuts.
+    /// Settings' lists, switched on but applying to nothing (that works only for a sniplite.app still
+    /// there, as after an install by hand; `handOver` does it for the one it deletes). A sniplite still
+    /// running is asked to quit: both would answer the same shortcuts.
     static func takeOver() {
         let d = UserDefaults.standard
         guard Bundle.main.bundleIdentifier == Permission.bundleID, !d.bool(forKey: doneKey) else { return }

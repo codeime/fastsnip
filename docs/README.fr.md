@@ -1,5 +1,5 @@
 > [!IMPORTANT]
-> **Fastsnip for Mac.** Ce dépôt ne maintient que la version **macOS** (dans [`macos`](../macos/README.md), à télécharger depuis les [Releases](https://github.com/codeime/sniplite/releases/latest)). Pour **Windows**, téléchargez sniplite depuis le dépôt d’origine : [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
+> **Fastsnip for Mac.** Ce dépôt ne maintient que la version **macOS** (dans [`macos`](../macos/README.md), à télécharger depuis les [Releases](https://github.com/codeime/fastsnip/releases/latest)). Pour **Windows**, téléchargez sniplite depuis le dépôt d’origine : [MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest).
 >
 > Fastsnip s'appelait **sniplite for Mac** jusqu'à la version 1.1.3.
 
@@ -13,7 +13,7 @@
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](../README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-1677e5?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](README.es.md)
 
-[![version](https://img.shields.io/github/v/release/codeime/sniplite?label=version&style=flat-square&color=1677e5)](https://github.com/codeime/sniplite/releases) [![système](https://img.shields.io/badge/syst%C3%A8me-macOS%2014%2B-3b82f6?style=flat-square)](#télécharger) [![licence](https://img.shields.io/badge/licence-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![version](https://img.shields.io/github/v/release/codeime/fastsnip?label=version&style=flat-square&color=1677e5)](https://github.com/codeime/fastsnip/releases) [![système](https://img.shields.io/badge/syst%C3%A8me-macOS%2014%2B-3b82f6?style=flat-square)](#télécharger) [![licence](https://img.shields.io/badge/licence-MIT-3b82f6?style=flat-square)](../LICENSE)
 
 [**Télécharger**](#télécharger) | [Raccourcis par défaut](#raccourcis-par-défaut) | [Questions fréquentes](#questions-fréquentes)
 
@@ -38,7 +38,7 @@
 
 ## Télécharger
 
-Téléchargez `Fastsnip_<version>_mac.dmg` depuis les [Releases](https://github.com/codeime/sniplite/releases/latest), ouvrez-le et glissez `Fastsnip.app` dans Applications (ou téléchargez le `.zip`, décompressez-le et placez-y `Fastsnip.app`). Il faut macOS 14 Sonoma ou plus récent.
+Téléchargez `Fastsnip_<version>_mac.dmg` depuis les [Releases](https://github.com/codeime/fastsnip/releases/latest), ouvrez-le et glissez `Fastsnip.app` dans Applications (ou téléchargez le `.zip`, décompressez-le et placez-y `Fastsnip.app`). Il faut macOS 14 Sonoma ou plus récent.
 
 Fastsnip n'est pas notarié par Apple, donc macOS le bloque au début (« ne peut pas être ouvert » ou « est endommagé »). Une fois l'app dans Applications, lancez une fois :
 

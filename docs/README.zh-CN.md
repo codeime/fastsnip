@@ -1,5 +1,5 @@
 > [!IMPORTANT]
-> **Fastsnip for Mac。** 本仓库只维护 **macOS** 版（在 [`macos`](../macos/README.zh-CN.md) 目录，从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载）。**Windows** 版请到原仓库下载：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
+> **Fastsnip for Mac。** 本仓库只维护 **macOS** 版（在 [`macos`](../macos/README.zh-CN.md) 目录，从 [Releases](https://github.com/codeime/fastsnip/releases/latest) 下载）。**Windows** 版请到原仓库下载：[MrTangLuyao/sniplite](https://github.com/MrTangLuyao/sniplite/releases/latest)。
 >
 > Fastsnip 在 1.1.3 及以前叫 **sniplite for Mac**。
 
@@ -13,7 +13,7 @@
 
 [![English](https://img.shields.io/badge/English-eaeef2?style=flat-square)](../README.md) [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-1677e5?style=flat-square)](README.zh-CN.md) [![繁體中文](https://img.shields.io/badge/%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-eaeef2?style=flat-square)](README.zh-TW.md) [![日本語](https://img.shields.io/badge/%E6%97%A5%E6%9C%AC%E8%AA%9E-eaeef2?style=flat-square)](README.ja.md) [![한국어](https://img.shields.io/badge/%ED%95%9C%EA%B5%AD%EC%96%B4-eaeef2?style=flat-square)](README.ko.md) [![Français](https://img.shields.io/badge/Fran%C3%A7ais-eaeef2?style=flat-square)](README.fr.md) [![Deutsch](https://img.shields.io/badge/Deutsch-eaeef2?style=flat-square)](README.de.md) [![Español](https://img.shields.io/badge/Espa%C3%B1ol-eaeef2?style=flat-square)](README.es.md)
 
-[![版本](https://img.shields.io/github/v/release/codeime/sniplite?label=%E7%89%88%E6%9C%AC&style=flat-square&color=1677e5)](https://github.com/codeime/sniplite/releases) [![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS%2014%2B-3b82f6?style=flat-square)](#下载) [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-3b82f6?style=flat-square)](../LICENSE)
+[![版本](https://img.shields.io/github/v/release/codeime/fastsnip?label=%E7%89%88%E6%9C%AC&style=flat-square&color=1677e5)](https://github.com/codeime/fastsnip/releases) [![系统](https://img.shields.io/badge/%E7%B3%BB%E7%BB%9F-macOS%2014%2B-3b82f6?style=flat-square)](#下载) [![许可证](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-3b82f6?style=flat-square)](../LICENSE)
 
 [**下载**](#下载) · [默认快捷键](#默认快捷键) · [常见问题](#常见问题)
 
@@ -38,7 +38,7 @@
 
 ## 下载
 
-从 [Releases](https://github.com/codeime/sniplite/releases/latest) 下载 `Fastsnip_<版本>_mac.dmg`，打开后把 `Fastsnip.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。需要 macOS 14 Sonoma 或更高版本。
+从 [Releases](https://github.com/codeime/fastsnip/releases/latest) 下载 `Fastsnip_<版本>_mac.dmg`，打开后把 `Fastsnip.app` 拖到"应用程序"（也可以下载 `.zip`，解压后移过去）。需要 macOS 14 Sonoma 或更高版本。
 
 Fastsnip 没有经过苹果公证，macOS 第一次会拦下它（提示"无法打开"或"已损坏"）。移到"应用程序"后运行一次：
 

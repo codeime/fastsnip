@@ -10,7 +10,7 @@ import AppKit
 @MainActor
 final class Updater {
     static let shared = Updater()
-    static let repo = "codeime/sniplite"
+    static let repo = "codeime/fastsnip"
     /// How the name of Fastsnip's zip ends. Not "_macos.zip": that one is for sniplite's updater (see Rename).
     nonisolated static let zipSuffix = "_mac.zip"
 
