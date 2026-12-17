@@ -10,21 +10,29 @@ final class ToolButton: NSView {
     /// regular: an 18 x 17 canvas, 1.25 pt lines): a rounded square holding a checkerboard.
     static let mosaicIconName = "sniplite.mosaic"
 
+    private static let cachedHueWheel: NSImage = {
+        let s: CGFloat = 64
+        return NSImage(size: NSSize(width: s, height: s), flipped: false) { _ in
+            let c = NSPoint(x: s / 2, y: s / 2), reach = s
+            for i in 0..<60 {
+                let a0 = CGFloat(i) / 60 * 2 * .pi, a1 = CGFloat(i + 1) / 60 * 2 * .pi + 0.03
+                NSColor(hue: CGFloat(i) / 60, saturation: 0.8, brightness: 1, alpha: 1).setFill()
+                let p = NSBezierPath()
+                p.move(to: c)
+                p.line(to: NSPoint(x: c.x + cos(a0) * reach, y: c.y + sin(a0) * reach))
+                p.line(to: NSPoint(x: c.x + cos(a1) * reach, y: c.y + sin(a1) * reach))
+                p.close()
+                p.fill()
+            }
+            return true
+        }
+    }()
+
     /// Every hue round the middle of `r`, inside `clip`: the mark of the color picker.
     static func hueWheel(in r: NSRect, clip: NSBezierPath) {
         NSGraphicsContext.saveGraphicsState()
         clip.addClip()
-        let c = NSPoint(x: r.midX, y: r.midY), reach = hypot(r.width, r.height)
-        for i in 0..<60 {
-            let a0 = CGFloat(i) / 60 * 2 * .pi, a1 = CGFloat(i + 1) / 60 * 2 * .pi + 0.03
-            NSColor(hue: CGFloat(i) / 60, saturation: 0.8, brightness: 1, alpha: 1).setFill()
-            let p = NSBezierPath()
-            p.move(to: c)
-            p.line(to: NSPoint(x: c.x + cos(a0) * reach, y: c.y + sin(a0) * reach))
-            p.line(to: NSPoint(x: c.x + cos(a1) * reach, y: c.y + sin(a1) * reach))
-            p.close()
-            p.fill()
-        }
+        cachedHueWheel.draw(in: r)
         NSGraphicsContext.restoreGraphicsState()
     }
     /// The marker's icon: a broad marker as the system's pencil leans (point down left), its
@@ -246,6 +254,15 @@ final class ToolButton: NSView {
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { accessibilityHelp() }
+    override func isAccessibilityEnabled() -> Bool { enabled }
+    override func accessibilityPerformPress() -> Bool {
+        guard enabled else { return false }
+        onClick?()
+        return true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 2, dy: 2)
@@ -444,22 +461,26 @@ final class Toolbar: NSView {
     override func setFrameOrigin(_ p: NSPoint) { super.setFrameOrigin(p); refreshGlass() }
     override var frame: NSRect { didSet { if frame.origin != oldValue.origin { refreshGlass() } } }
 
-    /// The part of the backdrop under each row (after the toolbar or a row moved or resized).
+    /// The part of the backdrop under each row (pure GPU contentsRect UV shift, zero cropping).
     func refreshGlass() {
         for (i, (row, g)) in zip(rows, glasses).enumerated() {
             g.isHidden = backdrop == nil
-            guard let img = backdrop, let sv = superview, sv.bounds.width > 0 else { continue }
-            let k = CGFloat(img.width) / sv.bounds.width
+            guard let img = backdrop, let sv = superview, sv.bounds.width > 0, sv.bounds.height > 0 else { continue }
             let r = row.convert(row.bounds, to: sv)                    // the capture screen is flipped, as the picture
-            let px = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
-                .intersection(CGRect(x: 0, y: 0, width: img.width, height: img.height))
-            g.layer?.contents = px.isEmpty ? nil : img.cropping(to: px)
-            // the dim: the row but the area, in the glass's own (unflipped layer) coordinates
+            let iw = sv.bounds.width, ih = sv.bounds.height
+            let clipped = r.intersection(sv.bounds)
             let hole = g.convert(undimmed, from: sv)
             let d = CGMutablePath()
             d.addRect(g.bounds)
             if !undimmed.isNull { d.addRect(hole.intersection(g.bounds)) }
             CATransaction.begin(); CATransaction.setDisableActions(true)
+            if clipped.isEmpty {
+                g.layer?.contents = nil
+            } else {
+                if (g.layer?.contents as AnyObject?) !== img { g.layer?.contents = img }
+                g.layer?.contentsRect = CGRect(x: clipped.minX / iw, y: (ih - clipped.maxY) / ih,
+                                               width: clipped.width / iw, height: clipped.height / ih)
+            }
             dims[i].frame = g.bounds
             dims[i].path = d
             CATransaction.commit()
@@ -781,6 +802,7 @@ final class Toolbar: NSView {
         guard NSColorPanel.sharedColorPanelExists else { return }
         let p = NSColorPanel.shared
         p.setTarget(nil); p.setAction(nil)
+        p.level = .floating
         p.orderOut(nil)
     }
 
@@ -874,6 +896,9 @@ final class SizeSlider: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityLabel() -> String? { accessibilityHelp() }
 
     override func draw(_ dirtyRect: NSRect) {
         let midY = bounds.midY, x0 = inset, x1 = bounds.width - inset
@@ -955,6 +980,9 @@ final class OpacitySlider: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityLabel() -> String? { accessibilityHelp() }
 
     private func checker(_ r: NSRect, cell: CGFloat) {
         NSColor.white.setFill(); r.fill()

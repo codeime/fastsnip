@@ -53,7 +53,12 @@ jobs:
           # a version with a pre-release part (1.1-beta.1) is published as a pre-release: only
           # Fastsnip's own pre-releases are offered it, and it never becomes the latest
           pre=""; case "$VERSION" in *-*) pre="--prerelease";; esac
-          files=("macos/build/Fastsnip_${VERSION}_mac.zip" "macos/build/sniplite_${VERSION}_macos.zip")
+          files=(
+            "macos/build/Fastsnip_${VERSION}_mac.zip"
+            "macos/build/Fastsnip_${VERSION}_mac_arm64.zip"
+            "macos/build/Fastsnip_${VERSION}_mac_x86_64.zip"
+            "macos/build/sniplite_${VERSION}_macos.zip"
+          )
           dmg="macos/build/Fastsnip_${VERSION}_mac.dmg"
           if [ -f "$dmg" ]; then files+=("$dmg"); else echo "::warning::no disk image, the release has the zips alone"; fi
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \

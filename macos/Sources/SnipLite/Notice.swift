@@ -124,12 +124,14 @@ enum Notice {
     }
 
     private static func fade(_ p: NSPanel, after s: Double) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + s) {
-            guard panel === p else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak p] in
+            guard let p, panel === p else { return }
             if (p.contentView as? View)?.hovered == true { fade(p, after: 1); return }   // still being read
             NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; p.animator().alphaValue = 0 }) {
+                guard panel === p else { return }
+                if (p.contentView as? View)?.hovered == true { p.alphaValue = 1; fade(p, after: 1); return }
                 p.orderOut(nil)
-                if panel === p { panel = nil }
+                panel = nil
             }
         }
     }

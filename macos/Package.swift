@@ -10,7 +10,6 @@ let package = Package(
         .executableTarget(
             name: "SnipLite",
             path: "Sources/SnipLite",
-            swiftSettings: [.unsafeFlags(["-Osize"])],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("Carbon"),

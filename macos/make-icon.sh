@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 python3 - <<'PY'
-import io, struct
+import io, os, shutil, struct, subprocess, tempfile
 from PIL import Image
 master = Image.open('Resources/AppIcon.png').convert('RGBA')
 # icns entry types, by pixel size (an @2x of 128 pt and up that is the 1x of the next, the same
@@ -41,15 +41,41 @@ def argb(img):
     r, g, b, a = (c.tobytes() for c in img.split())
     return b'ARGB' + b''.join(rle(c) for c in (a, r, g, b))
 
-def png(img):
+def png_bytes(img):
     buf = io.BytesIO()
     img.save(buf, 'PNG', optimize=True, compress_level=9)
     return buf.getvalue()
 
+# Compress PNG slices with zipic CLI if installed (cuts .icns by ~64% while keeping ic04/ic05 ARGB).
+png_data = {kind: png_bytes(master.resize((px, px), Image.LANCZOS))
+            for kind, px in types if kind not in ('ic04', 'ic05')}
+if shutil.which('zipic'):
+    with tempfile.TemporaryDirectory() as tmp:
+        out_dir = os.path.join(tmp, 'out')
+        os.makedirs(out_dir)
+        paths = {}
+        for kind, raw in png_data.items():
+            p = os.path.join(tmp, f'{kind}.png')
+            open(p, 'wb').write(raw)
+            paths[kind] = p
+        r = subprocess.run(
+            ['zipic', 'compress', *paths.values(), '--level', '3', '--format', 'png',
+             '--location', 'custom', '--output', out_dir, '--overwrite'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        if r.returncode == 0:
+            for kind in paths:
+                for name in (f'{kind}-zipic.png', f'{kind}.png'):
+                    cand = os.path.join(out_dir, name)
+                    if os.path.exists(cand):
+                        d = open(cand, 'rb').read()
+                        if len(d) < len(png_data[kind]):
+                            png_data[kind] = d
+                        break
+
 chunks = b''
 for kind, px in types:
-    img = master.resize((px, px), Image.LANCZOS)
-    data = argb(img) if kind in ('ic04', 'ic05') else png(img)
+    data = argb(master.resize((px, px), Image.LANCZOS)) if kind in ('ic04', 'ic05') else png_data[kind]
     chunks += kind.encode() + struct.pack('>I', len(data) + 8) + data
 open('Resources/AppIcon.icns', 'wb').write(b'icns' + struct.pack('>I', len(chunks) + 8) + chunks)
 PY

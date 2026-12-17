@@ -76,7 +76,8 @@ struct HotKey: Codable, Equatable {
 
     static func f(_ n: Int, shift: Bool = false) -> HotKey {
         let codes = [kVK_F1, kVK_F2, kVK_F3, kVK_F4]
-        return HotKey(keyCode: UInt32(codes[n - 1]), mods: shift ? UInt32(shiftKey) : 0, label: "F\(n)")
+        let idx = max(0, min(codes.count - 1, n - 1))
+        return HotKey(keyCode: UInt32(codes[idx]), mods: shift ? UInt32(shiftKey) : 0, label: "F\(idx + 1)")
     }
 }
 
@@ -90,7 +91,7 @@ enum HotAction: String, CaseIterable, Codable {
         allCases.filter { (!$0.isOCR || Prefs.shared.ocrEnabled) && ($0 != .quickCapture || Prefs.shared.quickEnabled) }
     }
 
-    /// The other action that has this shortcut, if any.
+    /// The other action that has this shortcut, if any (checks all actions so turning one on later will not collide).
     static func using(_ k: HotKey, but a: HotAction) -> HotAction? {
         allCases.first { $0 != a && Prefs.shared.hotkey($0).map { $0.keyCode == k.keyCode && $0.mods == k.mods } == true }
     }
@@ -135,8 +136,9 @@ final class HotKeyCenter {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ -> OSStatus in
             var id = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                              nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            let st = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                       nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard st == noErr, id.signature == OSType(0x534E504C) else { return OSStatus(eventNotHandledErr) }
             DispatchQueue.main.async { HotKeyCenter.shared.fire(id.id) }
             return noErr
         }, 1, &spec, nil, nil)
@@ -191,5 +193,7 @@ final class HotKeyCenter {
     func unregisterAll() {
         for r in refs { UnregisterEventHotKey(r) }
         refs.removeAll(); actions.removeAll()
+        for (_, (r, _)) in temporary { UnregisterEventHotKey(r) }
+        temporary.removeAll()
     }
 }

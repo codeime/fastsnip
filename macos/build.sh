@@ -20,8 +20,8 @@ ARCHS=${ARCHS:-"arm64 x86_64"}
 bins=()
 for a in $ARCHS; do
   # the native build system: the newer one fails on some Command Line Tools installs
-  swift build -c release --arch "$a" --build-system native 2>/dev/null \
-    || swift build -c release --arch "$a"
+  swift build -c release --arch "$a" -Xswiftc -O --build-system native 2>/dev/null \
+    || swift build -c release --arch "$a" -Xswiftc -O
   bins+=(".build/$a-apple-macosx/release/SnipLite")
 done
 
@@ -86,6 +86,25 @@ echo "signed with: ${SIGN_ID:-ad hoc}"
 echo "built $APP ($(du -sh "$APP" | cut -f1), $(lipo -archs "$APP/Contents/MacOS/Fastsnip"))"
 
 if [ "${1:-}" = "--zip" ]; then
+  pack() { (cd "$(dirname "$1")" && rm -f "$2" && ditto -c -k --keepParent "$(basename "$1")" "$2"); echo "packed $2 ($(du -h "$2" | cut -f1))"; }
+
+  # Universal zip (for manual download and older updaters)
+  pack "$APP" "$(pwd)/build/Fastsnip_${VERSION}_mac.zip"
+
+  # Per-architecture zips (arm64 / x86_64) for native single-arch self-updates
+  for a in $ARCHS; do
+    ARCH_DIR="build/arch-$a"
+    ARCH_APP="$ARCH_DIR/Fastsnip.app"
+    rm -rf "$ARCH_DIR"
+    mkdir -p "$ARCH_DIR"
+    ditto "$APP" "$ARCH_APP"
+    cp ".build/$a-apple-macosx/release/SnipLite" "$ARCH_APP/Contents/MacOS/Fastsnip"
+    strip -x "$ARCH_APP/Contents/MacOS/Fastsnip"
+    codesign --force --deep --options runtime --sign "${SIGN_ID:--}" "$ARCH_APP"
+    pack "$ARCH_APP" "$(pwd)/build/Fastsnip_${VERSION}_mac_${a}.zip"
+    rm -rf "$ARCH_DIR"
+  done
+
   # for sniplite's updater, which takes only this name and app id
   OLD=build/sniplite.app
   rm -rf "$OLD"
@@ -96,10 +115,6 @@ if [ "${1:-}" = "--zip" ]; then
   plist sniplite io.github.codeime.sniplite > "$OLD/Contents/Info.plist"
   codesign --force --options runtime --sign "${SIGN_ID:--}" "$OLD"
   codesign --verify --deep --strict "$OLD"
-
-  cd build
-  pack() { rm -f "$2"; ditto -c -k --keepParent "$1" "$2"; echo "packed build/$2"; }
-  pack Fastsnip.app "Fastsnip_${VERSION}_mac.zip"
-  pack sniplite.app "sniplite_${VERSION}_macos.zip"
-  rm -rf sniplite.app
+  pack "$OLD" "$(pwd)/build/sniplite_${VERSION}_macos.zip"
+  rm -rf "$OLD"
 fi

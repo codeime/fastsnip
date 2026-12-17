@@ -48,11 +48,11 @@ enum Rename {
         }
         // its permission entries: here, since tccutil knows only the apps that are there
         if let id = Bundle.main.bundleIdentifier { Permission.allCases.forEach { $0.resetEntry(for: id) } }
-        UserDefaults.standard.synchronize()
         Log.write("sniplite is now Fastsnip: \(dest.path)")
+        Log.flush()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; [ -d \"$2\" ] && rm -rf \"$1\"; open \"$2\"",
+        p.arguments = ["-c", "n=0; while kill -0 \"$0\" 2>/dev/null && [ \"$n\" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; if [ -d \"$2\" ] && open \"$2\"; then rm -rf \"$1\"; fi",
                        String(ProcessInfo.processInfo.processIdentifier), old.path, dest.path]
         try? p.run()
     }
@@ -99,7 +99,12 @@ enum Rename {
                 for (k, v) in taken { d.set(v, forKey: k) }
                 Log.write("settings taken over from \(id): \(taken.count) values")
             }
-            for p in Permission.allCases { p.resetEntry(for: id) }
+        }
+        let idsToReset = oldIDs
+        DispatchQueue.global(qos: .utility).async {
+            for id in idsToReset {
+                for p in Permission.allCases { p.resetEntry(for: id) }
+            }
         }
         if old?[loginKey] as? Bool == true {
             do { try SMAppService.mainApp.register() } catch { Log.write("open at login not set: \(error.localizedDescription)") }

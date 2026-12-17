@@ -11,8 +11,23 @@ import AppKit
 final class Updater {
     static let shared = Updater()
     static let repo = "codeime/fastsnip"
-    /// How the name of Fastsnip's zip ends. Not "_macos.zip": that one is for sniplite's updater (see Rename).
+    /// Universal zip suffix (used by older versions and as fallback); per-arch zips use `_mac_arm64.zip` / `_mac_x86_64.zip`.
     nonisolated static let zipSuffix = "_mac.zip"
+
+    /// This Mac's native CPU architecture (`arm64` or `x86_64`). Detects Rosetta 2 so an Intel build
+    /// running on Apple Silicon upgrades to the native `arm64` package.
+    nonisolated static var currentArch: String {
+        #if arch(arm64)
+        return "arm64"
+        #else
+        var translated: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0, translated == 1 {
+            return "arm64"
+        }
+        return "x86_64"
+        #endif
+    }
 
     enum State: Equatable {
         case idle
@@ -100,17 +115,27 @@ final class Updater {
 
     // MARK: checking
 
+    /// Only accept HTTPS URLs on GitHub's own download/release hosts.
+    nonisolated static func isTrustedDownloadURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }
+        return host == "github.com" || host.hasSuffix(".githubusercontent.com")
+    }
+
     /// Of the releases the API lists, the highest version that is published (not a draft; not a
-    /// pre-release unless `betas`) and has the Mac zip.
-    nonisolated static func highest(_ list: [[String: Any]], betas: Bool = false) -> Release? {
-        list.compactMap { json -> Release? in
+    /// pre-release unless `betas`) and has a zip for this Mac (preferring `_mac_<arch>.zip`, falling back to `_mac.zip`).
+    nonisolated static func highest(_ list: [[String: Any]], betas: Bool = false, arch: String = currentArch) -> Release? {
+        let archSuffix = "_mac_\(arch).zip"
+        return list.compactMap { json -> Release? in
             guard json["draft"] as? Bool != true,
                   let tag = json["tag_name"] as? String, tag.hasPrefix("macos-v"),
                   betas || (json["prerelease"] as? Bool != true && !isPrerelease(String(tag.dropFirst("macos-v".count)))),
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
+                  page.scheme?.lowercased() == "https",
                   let assets = json["assets"] as? [[String: Any]],
-                  let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(zipSuffix) == true }),
-                  let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:))
+                  let asset = assets.first(where: { ($0["name"] as? String)?.hasSuffix(archSuffix) == true })
+                    ?? assets.first(where: { ($0["name"] as? String)?.hasSuffix(zipSuffix) == true }),
+                  let zip = (asset["browser_download_url"] as? String).flatMap(URL.init(string:)),
+                  zip.scheme?.lowercased() == "https"
             else { return nil }
             return Release(version: String(tag.dropFirst("macos-v".count)), zip: zip, page: page,
                            size: asset["size"] as? Int ?? 0, body: json["body"] as? String ?? "")
@@ -135,14 +160,16 @@ final class Updater {
     func check(quiet: Bool = false) {
         switch state { case .checking, .downloading, .installing, .waiting: return; default: break }
         if !quiet { state = .checking }
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Updater.repo)/releases?per_page=30")!)
+        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Updater.repo)/releases?per_page=50")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Fastsnip", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
         URLSession.shared.dataTask(with: req) { data, response, error in
             let result: Result<Release, Error> = Result {
                 if let error { throw error }
-                guard (response as? HTTPURLResponse)?.statusCode == 200, let data,
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status != 200 { throw UpdateError.message("HTTP \(status)") }
+                guard let data,
                       let list = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
                       let r = Updater.highest(list, betas: Updater.isPrerelease(Updater.current))
                 else { throw UpdateError.message(L.t("updNoRelease")) }
@@ -180,7 +207,7 @@ final class Updater {
 
     func install() {
         switch state { case .available, .failed: break; default: return }
-        guard let r = latest else { return }
+        guard let r = latest, Updater.isTrustedDownloadURL(r.zip) else { return }
         let app = URL(fileURLWithPath: Bundle.main.bundlePath)
         // the app can only be replaced where it can be written: else, the release page
         guard FileManager.default.isWritableFile(atPath: app.deletingLastPathComponent().path),
@@ -230,11 +257,14 @@ final class Updater {
                 }
                 guard Updater.run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]) == 0 else { throw UpdateError.message(L.t("updUnzipFailed")) }
                 let new = dir.appendingPathComponent("Fastsnip.app")
-                // Fastsnip, the version expected, signed and unchanged since
-                guard let info = Bundle(url: new)?.infoDictionary,
+                // Reject symlinks (zip-slip) and verify bundle id, version, and signature integrity.
+                let vals = try? new.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+                guard vals?.isSymbolicLink != true, vals?.isDirectory == true,
+                      let info = Bundle(url: new)?.infoDictionary,
                       info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
                       info["CFBundleShortVersionString"] as? String == r.version,
-                      Updater.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path]) == 0
+                      Updater.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path]) == 0,
+                      Updater.teamMatches(new: new, current: app)
                 else { throw UpdateError.message(L.t("updNotValid")) }
                 _ = Updater.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", new.path])
                 good = true
@@ -291,26 +321,62 @@ final class Updater {
 
     /// Not this version: it is not offered again by itself.
     func skip() {
-        guard let r = latest else { return }
+        guard let r = latest, Updater.isTrustedDownloadURL(r.zip) else { return }
         Prefs.shared.skippedVersion = r.version
         state = .idle
     }
 
-    /// After this Fastsnip has quit: the old app aside, the new one in its place (the old one back
-    /// if that fails), then the new one opens.
+    /// After this Fastsnip has quit: stage the new app onto the same volume as the old one so the
+    /// final swap is atomic, roll back cleanly if anything fails, remove the temp dir, then open.
     private static func swapAndRelaunch(_ new: URL, replacing app: URL) {
         Log.write("updating \(app.path) from \(new.path)")
+        Log.flush()
+        let tempParent = new.deletingLastPathComponent().path
         let script = """
-        while kill -0 "$0" 2>/dev/null; do sleep 0.2; done
+        n=0; while kill -0 "$0" 2>/dev/null && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n+1)); done
+        staged="$1.new-$$"
         old="$1.old-$$"
-        if mv "$1" "$old" && mv "$2" "$1"; then rm -rf "$old"; else [ -d "$old" ] && mv "$old" "$1"; fi
+        if ditto "$2" "$staged" && mv "$1" "$old"; then
+            if mv "$staged" "$1"; then
+                rm -rf "$old" "$3"
+            else
+                rm -rf "$staged"
+                [ -d "$old" ] && mv "$old" "$1"
+            fi
+        else
+            rm -rf "$staged"
+        fi
         open "$1"
         """
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", script, String(ProcessInfo.processInfo.processIdentifier), app.path, new.path]
+        p.arguments = ["-c", script, String(ProcessInfo.processInfo.processIdentifier), app.path, new.path, tempParent]
         try? p.run()
         NSApp.terminate(nil)
+    }
+
+    /// If the running app is signed with a TeamIdentifier, require the update to have the exact same one.
+    nonisolated private static func teamMatches(new: URL, current: URL) -> Bool {
+        guard let curTeam = teamID(of: current) else { return true }
+        return teamID(of: new) == curTeam
+    }
+
+    nonisolated private static func teamID(of app: URL) -> String? {
+        let p = Process()
+        let err = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        p.arguments = ["-dvv", app.path]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = err
+        guard (try? p.run()) != nil else { return nil }
+        let data = (try? err.fileHandleForReading.readToEnd()) ?? Data()
+        p.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self)
+        for line in text.split(separator: "\n") where line.hasPrefix("TeamIdentifier=") {
+            let id = String(line.dropFirst("TeamIdentifier=".count)).trimmingCharacters(in: .whitespaces)
+            return id.isEmpty || id == "not set" ? nil : id
+        }
+        return nil
     }
 
     @discardableResult

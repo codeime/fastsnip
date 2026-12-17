@@ -2,6 +2,7 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     fileprivate(set) var status: NSStatusItem!
+    private var observers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Rename.takeOver()
@@ -24,8 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         HotKeyCenter.shared.registerAll()
         TopRowKeys.shared.update(prompt: false)
 
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-                                               object: nil, queue: .main) { _ in Capture.invalidate(); Capture.prewarm() }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { _ in Capture.invalidate(); Capture.prewarm() })
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { _ in
+                Capture.invalidate()
+                Capture.prewarm()
+                TopRowKeys.shared.update(prompt: false)
+            })
+        }
         Capture.prewarm()
         Updater.shared.startAutomaticChecks()
 
@@ -36,12 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private static var last: (HotAction, Date)?
+    private static var last: (HotAction, TimeInterval)?
 
     static func run(_ a: HotAction) {
         // the event tap and the Carbon hotkey can both see one press: act once
-        if let (la, t) = last, la == a, Date().timeIntervalSince(t) < 0.35 { return }
-        last = (a, Date())
+        let now = ProcessInfo.processInfo.systemUptime
+        if let (la, t) = last, la == a, now - t < 0.35 { return }
+        last = (a, now)
         Log.write("run \(a.rawValue)")
         if !HotAction.active.contains(a) { return }   // switched off (text recognition, quick capture)
         switch a {
@@ -135,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func relaunch() {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+        p.arguments = ["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ \"$n\" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \"$0\"",
                        Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
         try? p.run()
         NSApp.terminate(nil)

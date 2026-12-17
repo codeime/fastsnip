@@ -1,4 +1,5 @@
 import AppKit
+import os
 import UniformTypeIdentifiers
 
 enum Clipboard {
@@ -31,20 +32,26 @@ enum Saver {
         let rep = NSBitmapImageRep(cgImage: img)
         rep.size = size
         let jpeg = ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
-        let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.92] : [:])
-        do { try data?.write(to: url) } catch { NSAlert(error: error).runModal() }
+        guard let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.92] : [:]) else {
+            NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
+            return
+        }
+        do { try data.write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
     }
 }
 
 /// File names with the date and time, the same whatever the region and calendar macOS is set to
 /// (a Buddhist or Japanese calendar, Arabic digits would change them).
 enum FileName {
-    static func stamp(_ d: Date = Date()) -> String {
+    private static let formatter: OSAllocatedUnfairLock<DateFormatter> = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.calendar = Calendar(identifier: .gregorian)
         f.dateFormat = "yyyyMMdd_HHmmss"
-        return f.string(from: d)
+        return OSAllocatedUnfairLock(initialState: f)
+    }()
+    static func stamp(_ d: Date = Date()) -> String {
+        formatter.withLock { $0.string(from: d) }
     }
 }
 
@@ -71,18 +78,29 @@ enum TextInput {
 enum Log {
     private static let url = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
         .appendingPathComponent("Logs/Fastsnip.log")
-    fileprivate static let q = DispatchQueue(label: "sniplite.log")
+    fileprivate static let q = DispatchQueue(label: "fastsnip.log")
+    private static let iso = ISO8601DateFormatter()
 
     static func write(_ s: String) {
         guard let url else { return }
-        let line = "\(ISO8601DateFormatter().string(from: Date())) [\(getpid())] \(s)\n"
+        let now = Date()
+        let pid = getpid()
         q.async {
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-            if size > 262_144 { try? FileManager.default.removeItem(at: url) }
+            let line = "\(iso.string(from: now)) [\(pid)] \(s)\n"
+            guard let bytes = line.data(using: .utf8) else { return }
+            let fm = FileManager.default
+            let dir = url.deletingLastPathComponent()
+            if !fm.fileExists(atPath: dir.path) {
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
+            let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            if size > 262_144 { try? fm.removeItem(at: url) }
             if let h = try? FileHandle(forWritingTo: url) {
-                h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
+                defer { try? h.close() }
+                _ = try? h.seekToEnd()
+                try? h.write(contentsOf: bytes)
             } else {
-                try? line.data(using: .utf8)?.write(to: url)
+                try? bytes.write(to: url)
             }
         }
     }
@@ -135,12 +153,16 @@ final class Watchdog {
     /// the new one is started with posix_spawn, and _exit skips the clean-up an exit would run.
     private func giveUp() -> Never {
         Log.write("watchdog: no answer from the main thread for 6 s during a capture, quitting")
-        Log.flush()
-        let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\""
+        let script = "n=0; while kill -0 \"$1\" 2>/dev/null && [ \"$n\" -lt 75 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \"$0\""
         let args = ["/bin/sh", "-c", script, Bundle.main.bundlePath, String(getpid())]
         var argv = args.map { strdup($0) } + [nil]
+        var attr: posix_spawnattr_t?
+        if posix_spawnattr_init(&attr) == 0 {
+            posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        }
         var pid: pid_t = 0
-        _ = posix_spawn(&pid, "/bin/sh", nil, nil, &argv, environ)
+        _ = posix_spawn(&pid, "/bin/sh", nil, &attr, &argv, environ)
+        if attr != nil { posix_spawnattr_destroy(&attr) }
         _exit(3)
     }
 }

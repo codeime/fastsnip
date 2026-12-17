@@ -146,7 +146,7 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             _ = try await SCK.bridge { (done: @escaping @Sendable (Bool?, Error?) -> Void) in
                 s.startCapture { e in done(e == nil ? true : nil, e) }
             }
-            if ending { s.stopCapture { _ in } }
+            if ending { Task { try? await s.stopCapture() } }
         } catch {
             Log.write("scroll capture: the stream did not start: \(error)")
             NSSound.beep()
@@ -170,13 +170,22 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         if let info = (CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
            let raw = info[.status] as? Int, let status = SCFrameStatus(rawValue: raw), status != .complete { return }
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
-        guard CVPixelBufferGetWidth(pb) == st.width, CVPixelBufferGetHeight(pb) == st.height else { return }
+        let pw = CVPixelBufferGetWidth(pb), ph = CVPixelBufferGetHeight(pb)
+        var active = st
+        if pw != st.width || ph != st.height {
+            if !st.started, let resized = Stitcher(width: pw, height: ph, thumbWidth: st.thumbWidth) {
+                stitcher = resized
+                active = resized
+            } else if pw < st.width || ph < st.height {
+                return
+            }
+        }
         CVPixelBufferLockBaseAddress(pb, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return }
-        let rows = st.rows, pos = st.pos, lost = st.lost
-        guard st.add(base, bytesPerRow: CVPixelBufferGetBytesPerRow(pb)) else { return }
-        if (rows != st.rows || pos != st.pos || lost != st.lost) && !uiPending { postUI() }
+        let rows = active.rows, pos = active.pos, lost = active.lost
+        guard active.add(base, bytesPerRow: CVPixelBufferGetBytesPerRow(pb)) else { return }
+        if (rows != active.rows || pos != active.pos || lost != active.lost) && !uiPending { postUI() }
     }
 
     /// The bar's text and the strip, at most about 30 times a second.
@@ -511,7 +520,7 @@ final class ScrollBarPanel: NSPanel {
             if area.maxX + gap + h <= vis.maxX { return (CGRect(x: area.maxX + gap, y: cy, width: h, height: ch).integral, .side) }
             if area.minX - gap - h >= vis.minX { return (CGRect(x: area.minX - gap - h, y: cy, width: h, height: ch).integral, .side) }
         }
-        let ix = min(max(area.maxX - 6 - w, vis.minX), vis.maxX - w)    // whole, on the screen
+        let ix = min(max(area.maxX - 6 - w, vis.minX), max(vis.minX, vis.maxX - w))    // whole, on the screen
         return (CGRect(x: ix, y: area.minY + 6, width: w, height: h).integral, .inside)
     }
 

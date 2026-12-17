@@ -1,6 +1,54 @@
 import AppKit
-import ScreenCaptureKit
 import CoreVideo
+import os
+import ScreenCaptureKit
+
+/// Fast O(1) pixel color reader backed by a cached copy of a CGImage's raw data provider bytes.
+final class PixelSampler {
+    private let data: CFData
+    private let bytesPerRow: Int
+    private let bytesPerPixel: Int
+    private let width: Int
+    private let height: Int
+    private let isBGRA: Bool
+    private let alphaFirst: Bool
+    private let premultiplied: Bool
+
+    init?(_ image: CGImage) {
+        guard image.bitsPerComponent == 8,
+              image.bitsPerPixel == 32,
+              let provider = image.dataProvider,
+              let data = provider.data else { return nil }
+        let info = image.bitmapInfo
+        let alpha = image.alphaInfo
+        guard alpha == .premultipliedFirst || alpha == .noneSkipFirst ||
+              alpha == .premultipliedLast || alpha == .noneSkipLast else { return nil }
+        self.data = data
+        self.bytesPerRow = image.bytesPerRow
+        self.bytesPerPixel = 4
+        self.width = image.width
+        self.height = image.height
+        let little = info.contains(.byteOrder32Little)
+        self.alphaFirst = (alpha == .premultipliedFirst || alpha == .noneSkipFirst)
+        self.isBGRA = little && alphaFirst
+        self.premultiplied = (alpha == .premultipliedFirst || alpha == .premultipliedLast)
+    }
+
+    func color(atPixel x: Int, _ y: Int) -> NSColor? {
+        guard x >= 0, y >= 0, x < width, y < height else { return nil }
+        let offset = y * bytesPerRow + x * bytesPerPixel
+        guard offset + 3 < CFDataGetLength(data), let ptr = CFDataGetBytePtr(data) else { return nil }
+        let r, g, b: UInt8
+        if isBGRA {
+            b = ptr[offset]; g = ptr[offset + 1]; r = ptr[offset + 2]
+        } else if alphaFirst {
+            r = ptr[offset + 1]; g = ptr[offset + 2]; b = ptr[offset + 3]
+        } else {
+            r = ptr[offset]; g = ptr[offset + 1]; b = ptr[offset + 2]
+        }
+        return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+    }
+}
 
 /// One captured display: its pixels and where it is.
 struct DisplayShot {
@@ -8,6 +56,19 @@ struct DisplayShot {
     let image: CGImage      // full display, in pixels, top-left origin
     let scale: CGFloat      // pixels per point
     let windows: [SnapWindow]  // on-screen windows front to back, in this screen's flipped view coordinates
+    private let sampler: PixelSampler?
+
+    init(screen: NSScreen, image: CGImage, scale: CGFloat, windows: [SnapWindow]) {
+        self.screen = screen
+        self.image = image
+        self.scale = scale
+        self.windows = windows
+        self.sampler = PixelSampler(image)
+    }
+
+    func pixelColor(atPixel x: Int, _ y: Int) -> NSColor? {
+        sampler?.color(atPixel: x, y) ?? image.color(atPixel: x, y)
+    }
 
     /// This screen's flipped view coordinates <-> CG global coordinates (top-left of the primary display).
     var globalOffset: CGPoint {
@@ -26,9 +87,9 @@ enum CaptureError: Error { case noPermission, failed(String) }
 /// Captures every display, with the shadows and edges macOS draws around windows, and lists the
 /// windows for snapping.
 enum Capture {
-    private static var cachedDisplays: [SCDisplay]?
+    private static let cachedDisplays = OSAllocatedUnfairLock<[SCDisplay]?>(initialState: nil)
 
-    static func invalidate() { cachedDisplays = nil }
+    static func invalidate() { cachedDisplays.withLock { $0 = nil } }
 
     /// At start-up (and when displays change): fetch the display list and take one 16 x 16
     /// screenshot that is thrown away, so ScreenCaptureKit is warm: the first capture then takes
@@ -53,10 +114,10 @@ enum Capture {
     static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     private static func displays() async throws -> [SCDisplay] {
-        if let d = cachedDisplays { return d }
+        if let d = cachedDisplays.withLock({ $0 }) { return d }
         do {
             let content = try await SCK.shareableContent()
-            cachedDisplays = content.displays
+            cachedDisplays.withLock { $0 = content.displays }
             return content.displays
         } catch {
             if !hasPermission { throw CaptureError.noPermission }
@@ -129,7 +190,7 @@ enum Capture {
             var list = try await displays()
             // a display that was plugged in since the list was cached: ask again
             if screens.contains(where: { s in !list.contains { $0.displayID == displayID(s) } }) {
-                cachedDisplays = nil
+                invalidate()
                 list = try await displays()
             }
             var jobs: [(NSScreen, SCDisplay)] = []
@@ -143,8 +204,8 @@ enum Capture {
                     group.addTask {
                         let filter = SCContentFilter(display: d, excludingWindows: [])
                         let cfg = SCStreamConfiguration()
-                        cfg.width = Int(size.width * scale)
-                        cfg.height = Int(size.height * scale)
+                        cfg.width = Int((size.width * scale).rounded())
+                        cfg.height = Int((size.height * scale).rounded())
                         cfg.showsCursor = false
                         cfg.captureResolution = .best
                         cfg.scalesToFit = false
@@ -218,7 +279,7 @@ enum Capture {
     /// picture cannot be had, the whole window.
     private static func visiblePart(of id: CGWindowID, in r: CGRect) -> CGRect {
         // that window alone (8), its own bounds (1), at 1x (16): small and quick
-        guard id != 0, r.width >= 1, let make = windowListImage,
+        guard id != 0, r.width >= 1, r.height >= 1, let make = windowListImage,
               let img = make(.null, 8, id, 1 | 16)?.takeRetainedValue() else { return r }
         let W = img.width, H = img.height
         guard W > 0, H > 0,
@@ -227,17 +288,33 @@ enum Capture {
               let data = ctx.data else { return r }
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
         let a = data.assumingMemoryBound(to: UInt8.self), row = ctx.bytesPerRow
-        var x0 = W, x1 = -1, y0 = H, y1 = -1
-        for y in 0..<H {
-            for x in 0..<W where a[y * row + x] >= 128 {        // the menu, not its soft shadow
-                if x < x0 { x0 = x }; if x > x1 { x1 = x }
-                if y < y0 { y0 = y }; y1 = y
-            }
+        // Scan inward from each of the 4 edges so we stop as soon as we hit the opaque menu body.
+        var y0 = 0
+        topLoop: while y0 < H {
+            let base = y0 * row
+            for x in 0..<W where a[base + x] >= 128 { break topLoop }
+            y0 += 1
         }
-        guard x1 >= x0, y1 >= y0 else { return r }
-        let k = CGFloat(W) / r.width                             // picture pixels per point
-        let v = CGRect(x: r.minX + CGFloat(x0) / k, y: r.minY + CGFloat(y0) / k,
-                       width: CGFloat(x1 - x0 + 1) / k, height: CGFloat(y1 - y0 + 1) / k)
+        guard y0 < H else { return r }
+        var y1 = H - 1
+        botLoop: while y1 > y0 {
+            let base = y1 * row
+            for x in 0..<W where a[base + x] >= 128 { break botLoop }
+            y1 -= 1
+        }
+        var x0 = 0
+        leftLoop: while x0 < W {
+            for y in y0...y1 where a[y * row + x0] >= 128 { break leftLoop }
+            x0 += 1
+        }
+        var x1 = W - 1
+        rightLoop: while x1 > x0 {
+            for y in y0...y1 where a[y * row + x1] >= 128 { break rightLoop }
+            x1 -= 1
+        }
+        let kx = CGFloat(W) / r.width, ky = CGFloat(H) / r.height
+        let v = CGRect(x: r.minX + CGFloat(x0) / kx, y: r.minY + CGFloat(y0) / ky,
+                       width: CGFloat(x1 - x0 + 1) / kx, height: CGFloat(y1 - y0 + 1) / ky)
         return v.width >= 8 && v.height >= 8 ? v : r
     }
 }
@@ -246,14 +323,14 @@ enum Capture {
 extension CGImage {
     /// One flat color all over (what a capture gives when it is refused or not supported).
     var isBlank: Bool {
-        var px = [UInt8](repeating: 0, count: 8 * 8 * 4)
+        var px = [UInt32](repeating: 0, count: 64)
         guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: &px, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32, space: cs,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
         ctx.interpolationQuality = .low
         ctx.draw(self, in: CGRect(x: 0, y: 0, width: 8, height: 8))
-        let first = Array(px[0..<4])
-        return stride(from: 0, to: px.count, by: 4).allSatisfy { Array(px[$0..<$0 + 4]) == first }
+        let first = px[0]
+        return px.allSatisfy { $0 == first }
     }
 
     /// The color of one pixel (sRGB), or nil outside.

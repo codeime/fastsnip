@@ -6,6 +6,13 @@ final class Prefs {
     static let shared = Prefs()
     private let d = UserDefaults.standard
 
+    private init() {
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: d, queue: nil) { [weak self] _ in
+            self?.lineStyles.removeAll()
+            self?.hotkeys.removeAll()
+        }
+    }
+
     var language: String {
         get { d.string(forKey: "language") ?? "system" }
         set { d.set(newValue, forKey: "language") }
@@ -157,11 +164,20 @@ final class Prefs {
         d.set(Double(o), forKey: "opacity.\(t)")
     }
 
+    private var lineStyles: [Tool: LineStyle] = [:]
+    private var hotkeys: [HotAction: HotKey?] = [:]
+
     /// Each tool's line style too (shapes and the pen), remembered between captures.
     func lineStyle(for t: Tool) -> LineStyle {
-        LineStyle(rawValue: d.string(forKey: "lineStyle.\(t)") ?? "") ?? .solid
+        if let s = lineStyles[t] { return s }
+        let s = LineStyle(rawValue: d.string(forKey: "lineStyle.\(t)") ?? "") ?? .solid
+        lineStyles[t] = s
+        return s
     }
-    func setLineStyle(_ s: LineStyle, for t: Tool) { d.set(s.rawValue, forKey: "lineStyle.\(t)") }
+    func setLineStyle(_ s: LineStyle, for t: Tool) {
+        lineStyles[t] = s
+        d.set(s.rawValue, forKey: "lineStyle.\(t)")
+    }
 
     func setWidth(_ w: CGFloat, for t: Tool) {
         widths[t] = w
@@ -179,12 +195,19 @@ final class Prefs {
 
     /// nil: no shortcut for that action.
     func hotkey(_ a: HotAction) -> HotKey? {
+        if let cached = hotkeys[a] { return cached }
         let key = "hotkey." + a.rawValue
-        guard let data = d.data(forKey: key) else { return a.defaultKey }
-        if data.isEmpty { return nil }
-        return (try? JSONDecoder().decode(HotKey.self, from: data)) ?? a.defaultKey
+        let resolved: HotKey?
+        if let data = d.data(forKey: key) {
+            resolved = data.isEmpty ? nil : ((try? JSONDecoder().decode(HotKey.self, from: data)) ?? a.defaultKey)
+        } else {
+            resolved = a.defaultKey
+        }
+        hotkeys[a] = resolved
+        return resolved
     }
     func setHotkey(_ a: HotAction, _ k: HotKey?) {
+        hotkeys[a] = k
         let key = "hotkey." + a.rawValue
         if let k, let data = try? JSONEncoder().encode(k) { d.set(data, forKey: key) } else { d.set(Data(), forKey: key) }
     }
@@ -252,6 +275,10 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
         refresh()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    deinit {
+        if let c = clicks { NSEvent.removeMonitor(c) }
+    }
 
     let resetButton = NSButton(), cancelButton = NSButton()
     private var clicks: Any?
@@ -969,7 +996,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 let b = NSButton(title: L.t("grant"), target: self, action: #selector(openPermissions))
                 b.controlSize = .small
                 b.bezelStyle = .push
-                b.keyEquivalent = "\r"
+                b.keyEquivalent = (p == Permission.allCases.first { !$0.granted }) ? "\r" : ""
                 right.addArrangedSubview(b)
             }
         }

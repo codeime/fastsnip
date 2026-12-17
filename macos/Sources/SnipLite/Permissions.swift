@@ -119,7 +119,10 @@ enum Permission: CaseIterable {
         p.arguments = ["reset", tccService, id]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        try? p.run()
+        guard (try? p.run()) != nil else {
+            Log.write("tccutil reset \(tccService) \(id): failed to launch")
+            return
+        }
         p.waitUntilExit()
         Log.write("tccutil reset \(tccService) \(id): \(p.terminationStatus)")
     }
@@ -317,7 +320,7 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
             tile.wantsLayer = true
             tile.layer?.cornerRadius = 10
             tile.layer?.backgroundColor = p.tint.cgColor
-            let sym = NSImageView(image: NSImage(systemSymbolName: p.symbol, accessibilityDescription: nil)!)
+            let sym = NSImageView(image: NSImage(systemSymbolName: p.symbol, accessibilityDescription: nil) ?? NSImage())
             sym.symbolConfiguration = .init(pointSize: 19, weight: .semibold)
             sym.contentTintColor = .white
             sym.translatesAutoresizingMaskIntoConstraints = false
@@ -404,7 +407,12 @@ final class PermissionsWindow: NSWindowController, NSWindowDelegate {
         window?.contentView = bg
     }
 
+    private var lastGranted: (Bool, Bool)?
+
     func refresh() {
+        let state = (Permission.screenRecording.granted, Permission.accessibility.granted)
+        if let prev = lastGranted, prev == state { return }
+        lastGranted = state
         let firstMissing = Permission.allCases.first { !$0.granted }
         for (p, r) in rows {
             let ok = p.granted
@@ -560,7 +568,10 @@ final class PermissionGuide {
                 return
             }
             NSWorkspace.shared.open(p.settingsURL)
-            g.timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in g.tick() }
+            g.timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak g] t in
+                guard let g else { t.invalidate(); return }
+                g.tick()
+            }
         }
         openWhenClosed(20)
     }
@@ -599,9 +610,16 @@ final class PermissionGuide {
     }
 
     private func tick() {
-        if permission == .screenRecording && !Permission.liveScreenGrant
-            && Permission.visibleWindowTitles() >= titlesAtStart + 2 {
-            Permission.liveScreenGrant = true
+        let all = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        if permission == .screenRecording && !Permission.liveScreenGrant {
+            let me = getpid()
+            let count = all.filter { w in
+                (w[kCGWindowIsOnscreen as String] as? Bool) == true
+                    && (w[kCGWindowOwnerPID as String] as? Int32) != me
+                    && (w[kCGWindowLayer as String] as? Int) == 0
+                    && !((w[kCGWindowName as String] as? String) ?? "").isEmpty
+            }.count
+            if count >= titlesAtStart + 2 { Permission.liveScreenGrant = true }
         }
         if permission.granted {
             Log.write("granted \(permission)")
@@ -609,17 +627,32 @@ final class PermissionGuide {
             onGranted()
             return
         }
-        // System Settings open on another desktop: its window is there but not on screen. The guide
-        // waits (hidden) and shows on that desktop once it is on screen (the panel joins every desktop).
-        if let away = settingsWindowAway(), away {
+        let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first
+        let primaryH = NSScreen.screens.first?.frame.height ?? 0
+        let mains: [[String: Any]] = app.map { sp in
+            all.filter { w in
+                guard (w[kCGWindowOwnerPID as String] as? Int32) == sp.processIdentifier,
+                      (w[kCGWindowLayer as String] as? Int) == 0,
+                      let b = w[kCGWindowBounds as String] as? NSDictionary,
+                      let r = CGRect(dictionaryRepresentation: b), r.width > 200, r.height > 200 else { return false }
+                return true
+            }
+        } ?? []
+        // System Settings open on another desktop: its window is there but not on screen.
+        if !mains.isEmpty && !mains.contains(where: { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }) {
             lastSeen = Date(); settledSince = Date(); hide(); return
         }
-        guard let (f, title) = settingsWindow() else {
+        let visible: (CGRect, String?)? = mains.compactMap { w -> (CGRect, String?)? in
+            guard (w[kCGWindowIsOnscreen as String] as? Bool) == true,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: b) else { return nil }
+            let title = (w[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return (CGRect(x: r.minX, y: primaryH - r.maxY, width: r.width, height: r.height), title)
+        }.max { $0.0.width * $0.0.height < $1.0.width * $1.0.height }
+        guard let (f, title) = visible else {
             settingsFrame = nil
-            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
+            let running = app != nil
             if sawSettings {
-                // its window can drop out of the list for a moment (a page loading): step aside, and
-                // stop only when System Settings has quit or its window stays away
                 if !running || Date().timeIntervalSince(lastSeen) > 2 { PermissionGuide.stop(closeSettings: false); return }
                 if Date().timeIntervalSince(lastSeen) > 0.3 { hide() }
             } else if Date().timeIntervalSince(started) > 8 {
@@ -724,8 +757,11 @@ final class PermissionGuide {
         let area = CGRect(x: f.minX, y: primaryH - f.maxY, width: f.width, height: f.height)
         Task { @MainActor [weak self] in
             let img = await SCK.image(in: area)
+            let edge: CGFloat? = await Task.detached(priority: .utility) {
+                img.flatMap { PermissionGuide.sidebarEdge($0) }
+            }.value
             guard let self else { return }
-            if let img, let x = PermissionGuide.sidebarEdge(img) { self.sidebarWidth = x / (CGFloat(img.width) / area.width) }
+            if let img, let x = edge { self.sidebarWidth = x / (CGFloat(img.width) / area.width) }
             Log.write("System Settings sidebar \(self.sidebarWidth.map { String(format: "%.1f pt", $0) } ?? "unknown")")
             self.measuring = false
             self.measured = true
@@ -792,40 +828,6 @@ final class PermissionGuide {
         })
     }
 
-    /// The main window of System Settings in Cocoa screen coordinates.
-    /// Its main window in Cocoa screen coordinates, and its title (the page shown), when that can
-    /// be read.
-    /// Whether System Settings has a main window only on another desktop (nil: no window at all).
-    private func settingsWindowAway() -> Bool? {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first,
-              let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return nil }
-        let mains = all.filter { w in
-            guard (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier,
-                  (w[kCGWindowLayer as String] as? Int) == 0,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let r = CGRect(dictionaryRepresentation: b), r.width > 200, r.height > 200 else { return false }
-            return true
-        }
-        if mains.isEmpty { return nil }
-        return !mains.contains { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
-    }
-
-    private func settingsWindow() -> (CGRect, String?)? {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first,
-              let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
-        let primaryH = NSScreen.screens.first?.frame.height ?? 0
-        let wins = info.compactMap { w -> (CGRect, String?)? in
-            guard (w[kCGWindowOwnerPID as String] as? Int32) == app.processIdentifier,
-                  (w[kCGWindowLayer as String] as? Int) == 0,
-                  let b = w[kCGWindowBounds as String] as? NSDictionary,
-                  let r = CGRect(dictionaryRepresentation: b), r.width > 200, r.height > 200 else { return nil }
-            let title = (w[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return (CGRect(x: r.minX, y: primaryH - r.maxY, width: r.width, height: r.height), title)
-        }
-        return wins.max { $0.0.width * $0.0.height < $1.0.width * $1.0.height }
-    }
 }
 
 /// The panel beside System Settings: a title, three numbered steps, and Fastsnip as a row like the
@@ -878,7 +880,7 @@ private final class DragPanelView: NSVisualEffectView {
     }
 
     private func chevron() -> NSImageView {
-        let v = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)!)
+        let v = NSImageView(image: NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) ?? NSImage())
         v.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         v.contentTintColor = .tertiaryLabelColor
         return v
@@ -952,7 +954,7 @@ private final class DragPanelView: NSVisualEffectView {
         badge.wantsLayer = true
         badge.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         badge.layer?.cornerRadius = 8
-        let badgeIcon = NSImageView(image: NSImage(systemSymbolName: drag ? "hand.draw.fill" : "switch.2", accessibilityDescription: nil)!)
+        let badgeIcon = NSImageView(image: NSImage(systemSymbolName: drag ? "hand.draw.fill" : "switch.2", accessibilityDescription: nil) ?? NSImage())
         badgeIcon.symbolConfiguration = .init(pointSize: 14, weight: .semibold)
         badgeIcon.contentTintColor = .white
         badgeIcon.translatesAutoresizingMaskIntoConstraints = false
@@ -1022,7 +1024,7 @@ private final class DragPanelView: NSVisualEffectView {
             hand.topAnchor.constraint(equalTo: row.centerYAnchor, constant: -4),
         ])
 
-        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L.t("close.pin"))!,
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L.t("close.pin")) ?? NSImage(),
                              target: PermissionGuideCloser.shared, action: #selector(PermissionGuideCloser.close))
         close.isBordered = false
         close.symbolConfiguration = .init(pointSize: 10, weight: .semibold)

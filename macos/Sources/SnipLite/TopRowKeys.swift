@@ -56,7 +56,10 @@ final class TopRowKeys {
 
     func stop() {
         retry?.invalidate(); retry = nil
-        if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+        if let t = tap {
+            CGEvent.tapEnable(tap: t, enable: false)
+            CFMachPortInvalidate(t)
+        }
         if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
         tap = nil; source = nil
     }
@@ -81,11 +84,7 @@ final class TopRowKeys {
 
     /// The shortcut bound to this F key with these modifiers, if any.
     private func action(fKey: Int, flags: CGEventFlags) -> HotAction? {
-        var mods: UInt32 = 0
-        if flags.contains(.maskCommand) { mods |= UInt32(cmdKey) }
-        if flags.contains(.maskShift) { mods |= UInt32(shiftKey) }
-        if flags.contains(.maskAlternate) { mods |= UInt32(optionKey) }
-        if flags.contains(.maskControl) { mods |= UInt32(controlKey) }
+        let mods = Self.carbonMods(flags)
         return HotAction.active.first { a in
             guard let k = Prefs.shared.hotkey(a) else { return false }
             return Int(k.keyCode) == fKey && k.mods == mods
@@ -99,6 +98,7 @@ final class TopRowKeys {
         }
         var fKey: Int?
         var down = false
+        var isRepeat = false
         if type == nxSysDefined {
             guard let e = NSEvent(cgEvent: event), e.subtype.rawValue == 8 else { return Unmanaged.passUnretained(event) }
             let code = (e.data1 & 0xFFFF0000) >> 16
@@ -106,6 +106,7 @@ final class TopRowKeys {
             if state == 0xA { Log.write("system key \(code)") }
             fKey = Self.fKey(systemKey: code)
             down = state == 0xA
+            isRepeat = (e.data1 & 0x1) != 0
         } else {
             let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             switch code {
@@ -115,6 +116,7 @@ final class TopRowKeys {
             default: break
             }
             down = type == .keyDown
+            isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if down && fKey != nil { Log.write("key \(code) -> F key \(fKey ?? 0)") }
         }
         // a shortcut field recording: the key is for it, not for a shortcut
@@ -126,7 +128,7 @@ final class TopRowKeys {
             return nil
         }
         guard let f = fKey, let a = action(fKey: f, flags: event.flags) else { return Unmanaged.passUnretained(event) }
-        if down && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+        if down && !isRepeat {
             DispatchQueue.main.async { AppDelegate.run(a) }
         }
         return nil   // swallowed: the key does the shortcut instead of brightness / Mission Control

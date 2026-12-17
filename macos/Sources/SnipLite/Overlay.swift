@@ -34,6 +34,7 @@ final class CaptureSession {
         Task { @MainActor in
             do {
                 let shots = try await Capture.captureAll()
+                guard current === s else { return }
                 let t1 = CACurrentMediaTime()
                 s.show(shots)
                 // how long a capture takes to appear, for anyone checking speed later
@@ -57,10 +58,12 @@ final class CaptureSession {
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         Notice.hide()                                      // the last one's: not in this picture
         Task { @MainActor in
+            guard let target = screen ?? NSScreen.screens.first else { NSSound.beep(); return }
             ScrollCapture.current?.inPictures(true)        // the screen as it looks: a scrolling capture too
-            let taken = try? await Capture.captureAll(only: screen ?? NSScreen.screens[0]).first
+            let taken = try? await Capture.captureAll(only: target).first
             ScrollCapture.current?.inPictures(false)
-            guard let s = screen, let shot = taken else { NSSound.beep(); return }
+            guard let shot = taken else { NSSound.beep(); return }
+            let s = target
             let rep = NSBitmapImageRep(cgImage: shot.image)
             rep.size = s.frame.size
             Clipboard.copy(shot.image, size: s.frame.size)
@@ -918,24 +921,24 @@ final class OverlayView: NSView, NSTextViewDelegate {
         default: break
         }
         if cmd {
-            switch chars {
-            case "z": shift ? command(.redo) : command(.undo)
-            case "s": command(.save)
-            case "t": command(.pin)
-            case "o": command(.ocr)
-            case "c": shift ? command(.ocrCopy) : command(.ok)
-            case "l": command(.long)
-            case "q", "w": session?.finish()
+            switch (Int(e.keyCode), chars) {
+            case (0x06, _), (_, "z"): shift ? command(.redo) : command(.undo)
+            case (0x01, _), (_, "s"): command(.save)
+            case (0x11, _), (_, "t"): command(.pin)
+            case (0x1F, _), (_, "o"): command(.ocr)
+            case (0x08, _), (_, "c"): shift ? command(.ocrCopy) : command(.ok)
+            case (0x25, _), (_, "l"): command(.long)
+            case (0x0C, _), (0x0D, _), (_, "q"), (_, "w"): session?.finish()
             default: break
             }
             return
         }
-        switch chars {
-        case "w": nudge(0, -1, shift)
-        case "a": nudge(-1, 0, shift)
-        case "s": nudge(0, 1, shift)
-        case "d": nudge(1, 0, shift)
-        case "c" where phase == .select:
+        switch (Int(e.keyCode), chars) {
+        case (0x0D, _), (_, "w"): nudge(0, -1, shift)
+        case (0x00, _), (_, "a"): nudge(-1, 0, shift)
+        case (0x01, _), (_, "s"): nudge(0, 1, shift)
+        case (0x02, _), (_, "d"): nudge(1, 0, shift)
+        case (0x08, _) where phase == .select, (_, "c") where phase == .select:
             if let c = pixelColor(at: mouse) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(c.hexString, forType: .string)
@@ -1025,6 +1028,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         guard let s = pendingUndo else { return }
         pendingUndo = nil
         undoStack.append(s)
+        if undoStack.count > 200 { undoStack.removeFirst() }
         redoStack.removeAll()
         refreshUndo()
     }
@@ -1238,12 +1242,14 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// The capture, blurred, for the toolbar's frosted glass: made small first (a quarter of each
     /// side), which makes it quick. Blurred enough that an icon under it (the Dock's) is a soft
     /// shade, not a blob.
+    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
+
     static func frosted(_ img: CGImage) -> CGImage? {
         let small = CIImage(cgImage: img).transformed(by: CGAffineTransform(scaleX: 0.25, y: 0.25))
         let soft = small.clampedToExtent().applyingGaussianBlur(sigma: 8)
             .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.15])
             .cropped(to: small.extent)
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(soft, from: small.extent)
+        return ciContext.createCGImage(soft, from: small.extent)
     }
 
     private func placeToolbar() {
@@ -1253,17 +1259,24 @@ final class OverlayView: NSView, NSTextViewDelegate {
         toolbar.undimmed = selection
         let w = toolbar.frame.width, h = toolbar.frame.height
         var x = selection.maxX - w
-        x = min(max(4, x), bounds.width - w - 4)
+        x = min(max(4, x), max(4, bounds.width - w - 4))
         var y = selection.maxY + 8
         var above = false
         if y + h > bounds.height - 4 {
             y = selection.minY - 8 - h
             above = true
-            if y < 4 { y = selection.maxY - h - 8; above = false }
+            if y < 4 {
+                y = min(max(4, selection.maxY - h - 8), max(4, bounds.height - h - 4))
+                above = false
+            }
         }
         toolbar.setPaletteAbove(above)
-        toolbar.frame.origin = CGPoint(x: snap(x), y: snap(y))
-        toolbar.refreshGlass()               // the glass shows what is under it at its new place
+        let origin = CGPoint(x: snap(x), y: snap(y))
+        if toolbar.frame.origin != origin {
+            toolbar.frame.origin = origin
+        } else {
+            toolbar.refreshGlass()
+        }
         needsDisplay = true                  // the size label moves out of its way
     }
 
@@ -1308,7 +1321,12 @@ final class OverlayView: NSView, NSTextViewDelegate {
     // MARK: text
 
     private func beginText(at p: CGPoint, origin: CGPoint? = nil, text: String = "") {
-        let o = origin ?? CGPoint(x: p.x, y: p.y - Annotation.fontSize(for: width) * 0.6)
+        let fs = Annotation.fontSize(for: width)
+        var o = origin ?? CGPoint(x: p.x, y: p.y - fs * 0.6)
+        if origin == nil, !selection.isEmpty {
+            o.x = min(max(selection.minX + 2, o.x), max(selection.minX + 2, selection.maxX - fs * 2))
+            o.y = min(max(selection.minY + 2, o.y), max(selection.minY + 2, selection.maxY - fs * 1.3))
+        }
         let inset = TextBox.inset
         let tv = TextBox(frame: NSRect(x: o.x - inset.width, y: o.y - inset.height, width: 20, height: 20))
         tv.string = text
@@ -1340,7 +1358,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         guard let tv = textView else { return }
         let color = drawColor
         let attrs = Annotation.textAttributes(color: color, size: Annotation.fontSize(for: width))
-        if let storage = tv.textStorage, let font = attrs[.font] {
+        if !tv.hasMarkedText(), let storage = tv.textStorage, let font = attrs[.font] {
             storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: storage.length))
             let sel = tv.selectedRange()
             if recolor, sel.length > 0, sel.location + sel.length <= storage.length {
@@ -1363,7 +1381,11 @@ final class OverlayView: NSView, NSTextViewDelegate {
     }
 
     func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if sel == #selector(cancelOperation(_:)) { commitText(); return true }
+        if sel == #selector(cancelOperation(_:)) {
+            if tv.hasMarkedText() { return false }
+            commitText()
+            return true
+        }
         return false
     }
 
@@ -1491,14 +1513,14 @@ final class OverlayView: NSView, NSTextViewDelegate {
     override var wantsUpdateLayer: Bool { true }
 
     private let shapes = ShapesView()
-    private lazy var canvas = DrawView { [unowned self] ctx in self.drawCanvas(ctx) }
-    private lazy var sizeLabel = DrawView { [unowned self] _ in self.drawSizeLabel() }
+    private lazy var canvas = DrawView { [weak self] ctx in self?.drawCanvas(ctx) }
+    private lazy var sizeLabel = DrawView { [weak self] _ in self?.drawSizeLabel() }
     private let magnifier = MagnifierView(cols: OverlayView.magCols, rows: OverlayView.magRows,
                                           cell: OverlayView.magCell, info: OverlayView.magInfo)
-    private lazy var hud = DrawView { [unowned self] ctx in self.drawSizeHUD(ctx) }
+    private lazy var hud = DrawView { [weak self] ctx in self?.drawSizeHUD(ctx) }
 
     /// Choosing the area of a scrolling capture: says so, as it begins once the area is chosen.
-    private lazy var longHint = DrawView { [unowned self] _ in self.drawLongHint() }
+    private lazy var longHint = DrawView { [weak self] _ in self?.drawLongHint() }
     private static let longHintFont: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor.white]
 
     /// At the top of the screen with the mouse, at its bottom while the mouse is near; not while
@@ -1549,7 +1571,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     override func updateLayer() {
         let hole = holeRect
-        let areaChanged = shownHole != .some(hole) || shownPhase != phase || phase == .edit
+        let areaChanged = shownHole != .some(hole) || shownPhase != phase
         if areaChanged {
             shapes.update(bounds: bounds, hole: hole, lineWidth: (pixelScale >= 2 ? 3 : 2) / pixelScale,
                           handles: phase == .edit ? handles().map { CGPoint(x: snap($0.x), y: snap($0.y)) } : [],
@@ -1573,15 +1595,19 @@ final class OverlayView: NSView, NSTextViewDelegate {
         if case .resize = drag { showMag = true }
         if showMag {
             let f = magnifierFrame()
-            let cx = Int(mouse.x * shot.scale), cy = Int(mouse.y * shot.scale)
+            let cx = min(max(0, Int(mouse.x * shot.scale)), max(0, shot.image.width - 1))
+            let cy = min(max(0, Int(mouse.y * shot.scale)), max(0, shot.image.height - 1))
             magnifier.update(frame: f, image: shot.image, centerPixel: (cx, cy), color: pixelColor(at: mouse))
         } else {
             magnifier.isHidden = true
         }
         let hudFrame: CGRect? = {
             guard phase == .edit, Date() < sizeHUDUntil else { return nil }
-            if let r = drawingBeingSized() { return CGRect(x: r.midX - 60, y: r.maxY, width: 120, height: 34) }
-            return CGRect(x: mouse.x - 110, y: mouse.y - 110, width: 220, height: 240)
+            let raw = drawingBeingSized().map { CGRect(x: $0.midX - 60, y: $0.maxY, width: 120, height: 34) }
+                ?? CGRect(x: mouse.x - 110, y: mouse.y - 110, width: 220, height: 240)
+            let x = min(max(4, raw.minX), max(4, bounds.width - raw.width - 4))
+            let y = min(max(4, raw.minY), max(4, bounds.height - raw.height - 4))
+            return CGRect(x: x, y: y, width: raw.width, height: raw.height)
         }()
         show(hud, hudFrame)
     }
@@ -1641,7 +1667,10 @@ final class OverlayView: NSView, NSTextViewDelegate {
     }
 
     private func pixelColor(at p: CGPoint) -> NSColor? {
-        shot.image.color(atPixel: Int(p.x * shot.scale), Int(p.y * shot.scale))
+        guard shot.image.width > 0, shot.image.height > 0 else { return nil }
+        let px = min(max(0, Int(p.x * shot.scale)), shot.image.width - 1)
+        let py = min(max(0, Int(p.y * shot.scale)), shot.image.height - 1)
+        return shot.pixelColor(atPixel: px, py)
     }
 }
 
@@ -1992,20 +2021,28 @@ final class MagnifierView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    private var lastScale: CGFloat = 0
+
     func update(frame f: CGRect, image: CGImage, centerPixel: (Int, Int), color: NSColor?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         isHidden = false
         if frame != f { frame = f }
         let scale = window?.backingScaleFactor ?? 2
-        for t in [coords, hex, hint] { t.contentsScale = scale }
-        for s in [cross, centerEdge, center, frameLine, outline] { s.contentsScale = scale }
+        if scale != lastScale {
+            lastScale = scale
+            for t in [coords, hex, hint] { t.contentsScale = scale }
+            for s in [cross, centerEdge, center, frameLine, outline] { s.contentsScale = scale }
+        }
         let (cx, cy) = centerPixel
+        let iw = CGFloat(image.width), ih = CGFloat(image.height)
         let src = CGRect(x: cx - cols / 2, y: cy - rows / 2, width: cols, height: rows)
-        let clipped = src.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        if !clipped.isNull, let part = image.cropping(to: clipped) {
+        let clipped = src.intersection(CGRect(x: 0, y: 0, width: iw, height: ih))
+        if !clipped.isNull, iw > 0, ih > 0 {
             pixels.isHidden = false
-            pixels.contents = part
+            if (pixels.contents as AnyObject?) !== image { pixels.contents = image }
+            pixels.contentsRect = CGRect(x: clipped.minX / iw, y: clipped.minY / ih,
+                                         width: clipped.width / iw, height: clipped.height / ih)
             pixels.frame = CGRect(x: 2 + (clipped.minX - src.minX) * cell, y: 2 + (clipped.minY - src.minY) * cell,
                                   width: clipped.width * cell, height: clipped.height * cell)
         } else {

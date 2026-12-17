@@ -144,12 +144,19 @@ struct Annotation {
     /// Colors as an attributed string has them: the first one is the text's color, the parts in
     /// other colors become runs.
     static func colors(of s: NSAttributedString, default d: NSColor) -> (NSColor, [ColorRun]) {
+        func sameColor(_ a: NSColor, _ b: NSColor) -> Bool {
+            guard let ca = a.usingColorSpace(.sRGB), let cb = b.usingColorSpace(.sRGB) else { return a == b }
+            return abs(ca.redComponent - cb.redComponent) < 1e-3
+                && abs(ca.greenComponent - cb.greenComponent) < 1e-3
+                && abs(ca.blueComponent - cb.blueComponent) < 1e-3
+                && abs(ca.alphaComponent - cb.alphaComponent) < 1e-3
+        }
         var base: NSColor?
         var runs: [ColorRun] = []
         s.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: s.length)) { v, r, _ in
             let c = (v as? NSColor) ?? d
             if base == nil { base = c }
-            if c != base { runs.append(ColorRun(location: r.location, length: r.length, color: c)) }
+            if let b = base, !sameColor(c, b) { runs.append(ColorRun(location: r.location, length: r.length, color: c)) }
         }
         return (base ?? d, runs)
     }
@@ -189,12 +196,14 @@ struct Annotation {
         // A see-through drawing is drawn solid into a layer, which is then laid down at its
         // opacity: where its parts meet (an arrow's shaft and head, a number's circle and digit,
         // a path crossing itself) nothing shows through twice.
-        let layered = color.alphaComponent < 1 && hasColor && tool != .text
+        let p1 = points.last ?? p0
+        let layered = (color.alphaComponent < 1 || tool == .marker) && hasColor && tool != .text
         let color = layered ? self.color.withAlphaComponent(1) : self.color
         if layered {
-            ctx.setAlpha(self.color.alphaComponent)
+            ctx.setAlpha(tool == .marker ? self.color.alphaComponent * 0.4 : self.color.alphaComponent)
             let pad = width * 3 + 12
-            ctx.beginTransparencyLayer(in: bounds.insetBy(dx: -pad, dy: -pad), auxiliaryInfo: nil)
+            let baseRect = tool == .arrow ? Self.arrowPath(from: p0, to: p1, width: width).boundingBoxOfPath : bounds
+            ctx.beginTransparencyLayer(in: baseRect.insetBy(dx: -pad, dy: -pad), auxiliaryInfo: nil)
         }
         defer { if layered { ctx.endTransparencyLayer() } }
         ctx.setStrokeColor(color.cgColor)
@@ -202,7 +211,6 @@ struct Annotation {
         ctx.setLineWidth(width)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        let p1 = points.last ?? p0
         if tool.hasLineStyle, lineStyle != .solid {
             ctx.setLineDash(phase: 0, lengths: lineStyle.dashes(width))
         }
@@ -217,7 +225,6 @@ struct Annotation {
             drawArrow(ctx, p0, p1)
         case .pen, .marker:
             if tool == .marker {
-                ctx.setStrokeColor(color.withAlphaComponent(color.alphaComponent * 0.4).cgColor)
                 ctx.setLineWidth(width * 4)
                 ctx.setLineCap(.square)
             }
@@ -452,9 +459,13 @@ extension Annotation {
 
     /// Moves handle `i` to `p`: an end, or a corner (the opposite corner stays).
     mutating func moveHandle(_ i: Int, to p: CGPoint) {
-        if tool == .line || tool == .arrow { points[i] = p; return }
+        if tool == .line || tool == .arrow {
+            guard i >= 0, i < points.count else { return }
+            points[i] = p
+            return
+        }
         let h = handlePoints
-        guard h.count == 4 else { return }
+        guard h.count == 4, i >= 0, i < 4 else { return }
         points = [h[(i + 2) % 4], p]
     }
 
@@ -499,14 +510,19 @@ extension Annotation {
             return r.insetBy(dx: -t, dy: -t).contains(p) && (inner.isNull || inner.isEmpty || !inner.contains(p))
         case .ellipse:
             let r = CGRect(p0, p1), t = max(6, width / 2 + 4)
+            guard r.insetBy(dx: -t, dy: -t).contains(p) else { return false }
             let rx = max(r.width / 2, 1), ry = max(r.height / 2, 1)
-            let d = hypot((p.x - r.midX) / rx, (p.y - r.midY) / ry)
-            return abs(d - 1) * min(rx, ry) <= t
+            let nx = (p.x - r.midX) / rx, ny = (p.y - r.midY) / ry
+            let d = hypot(nx, ny)
+            guard d > 0 else { return min(rx, ry) <= t }
+            let grad = hypot(nx / rx, ny / ry)
+            return abs(d - 1) / grad <= t
         case .mosaic where mosaicMode == .rect:
             return CGRect(p0, p1).insetBy(dx: -4, dy: -4).contains(p)
         default:   // pen, marker, mosaic brush
             let w = tool == .marker ? width * 4 : (tool == .mosaic ? Self.brushWidth(width) : width)
             let t = max(8, w / 2 + 4)             // a thin stroke is hard to hit: a little more room
+            guard bounds.insetBy(dx: -t, dy: -t).contains(p) else { return false }
             if points.count == 1 { return hypot(p.x - p0.x, p.y - p0.y) <= t }
             for i in 1..<points.count where Self.distance(p, points[i - 1], points[i]) <= t { return true }
             return false

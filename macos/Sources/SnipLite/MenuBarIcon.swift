@@ -5,7 +5,16 @@ import AppKit
 enum MenuBarIcon {
     /// `focus`: how far the corner marks have drawn in (0 at rest, 1 fully in); `flash`: how bright
     /// the bolt is (1 normal, lower dims it); `boltScale` grows or shrinks the bolt.
+    static let snapFrameCount = 33
+    private static let cachedRest: NSImage = render(size: 18, focus: 0, flash: 1, boltScale: 1)
+    private static let cachedFrames: [NSImage] = (0..<snapFrameCount).map { renderSnapFrame($0) }
+
     static func image(size s: CGFloat = 18, focus: CGFloat = 0, flash: CGFloat = 1, boltScale: CGFloat = 1) -> NSImage {
+        if s == 18 && focus == 0 && flash == 1 && boltScale == 1 { return cachedRest }
+        return render(size: s, focus: focus, flash: flash, boltScale: boltScale)
+    }
+
+    private static func render(size s: CGFloat, focus: CGFloat, flash: CGFloat, boltScale: CGFloat) -> NSImage {
         let img = NSImage(size: NSSize(width: s, height: s), flipped: true) { _ in
             let k = s / 18                                     // drawn on an 18 pt grid
             NSColor.black.set()
@@ -51,8 +60,11 @@ enum MenuBarIcon {
     /// A quick capture was saved: the corner marks draw in like a lens focusing, then spring back
     /// a little past their place and settle, while the bolt dims and comes back with a pop.
     /// 33 frames, about 0.55 s at 60 frames a second.
-    static let snapFrameCount = 33
     static func snapFrame(_ i: Int) -> NSImage {
+        cachedFrames[max(0, min(snapFrameCount - 1, i))]
+    }
+
+    private static func renderSnapFrame(_ i: Int) -> NSImage {
         let t = CGFloat(i) / CGFloat(snapFrameCount - 1)          // 0 … 1
         let focus: CGFloat
         if t < 0.2 { focus = ease(t / 0.2) }                       // in
@@ -62,7 +74,7 @@ enum MenuBarIcon {
         }
         let flash: CGFloat = t < 0.2 ? 1 - 0.65 * ease(t / 0.2) : 0.35 + 0.65 * ease(min(1, (t - 0.2) / 0.3))
         let pop: CGFloat = t < 0.2 ? 1 - 0.08 * ease(t / 0.2) : 1 + 0.14 * sin(min(1, (t - 0.2) / 0.5) * .pi)
-        return image(focus: focus, flash: flash, boltScale: pop)
+        return render(size: 18, focus: focus, flash: flash, boltScale: pop)
     }
 
     private static func ease(_ x: CGFloat) -> CGFloat { let c = max(0, min(1, x)); return c * c * (3 - 2 * c) }

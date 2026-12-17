@@ -1,7 +1,8 @@
 import AppKit
-import Vision
-import ImageIO
 import CoreML
+import ImageIO
+import os
+import Vision
 
 /// Recognized text: plain (columns separated by tabs, so a table pastes into a spreadsheet as cells)
 /// and, when it looks like a table, Markdown.
@@ -146,11 +147,17 @@ enum OCR {
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
         // a helper that hangs is stopped after 60 s, and 20 s more for each more slice
-        let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let pid = p.processIdentifier
+        let watchdog = DispatchWorkItem {
+            guard !finished.withLock({ $0 }) else { return }
+            kill(pid, SIGTERM)
+        }
         let more = Double(slices(width: img.width, height: img.height).count - 1) * 20
         DispatchQueue.global().asyncAfter(deadline: .now() + 60 + more, execute: watchdog)
-        let out = pipe.fileHandleForReading.readDataToEndOfFile()
+        let out = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
         p.waitUntilExit()
+        finished.withLock { $0 = true }
         watchdog.cancel()
         guard p.terminationReason == .exit, p.terminationStatus == 0 else { return nil }
         var items: [(CGRect, String)] = []
@@ -231,7 +238,7 @@ final class OCRPanel: NSPanel {
         if x + w > vis.maxX { x = r.minX - 10 - w }
         if x < vis.minX { x = max(vis.minX, min(r.minX, vis.maxX - w)) }
         var y = r.maxY - h
-        y = min(max(vis.minY, y), vis.maxY - h)
+        y = min(max(vis.minY, y), max(vis.minY, vis.maxY - h))
         super.init(contentRect: NSRect(x: x, y: y, width: w, height: h),
                    styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
         title = L.t("ocrTitle")
@@ -292,19 +299,21 @@ final class OCRPanel: NSPanel {
         textView.frame = NSRect(x: 0, y: 0, width: w, height: h - 40)
     }
 
-    @objc private func copyAll() {
-        let s = textView.selectedRange().length > 0
-            ? (textView.string as NSString).substring(with: textView.selectedRange()) : textView.string
+    private func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
         Notice.copied(text: s, title: L.t("textCopied"), on: screen)
     }
 
+    @objc private func copyAll() {
+        let s = textView.selectedRange().length > 0
+            ? (textView.string as NSString).substring(with: textView.selectedRange()) : textView.string
+        copy(s)
+    }
+
     @objc private func copyMarkdown() {
         guard let md = result.markdown else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(md, forType: .string)
-        Notice.copied(text: md, title: L.t("textCopied"), on: screen)
+        copy(md)
     }
 
     override func cancelOperation(_ sender: Any?) { close() }

@@ -22,38 +22,38 @@ final class PinWindow: NSPanel {
     /// F3: the image (or the text) on the clipboard, centered on the mouse.
     static func pinClipboard() {
         let pb = NSPasteboard.general
+        let m = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.main
         var img: CGImage?
         var size = CGSize.zero
         if let ni = NSImage(pasteboard: pb), let cg = ni.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             img = cg
             size = ni.size
             if let rep = ni.representations.first, rep.pixelsWide > 0, size.width > 0,
-               CGFloat(rep.pixelsWide) == size.width, let scr = NSScreen.main {
+               CGFloat(rep.pixelsWide) == size.width, let scr = targetScreen {
                 // a bitmap without a point size: show it at its pixel size on this screen
                 size = CGSize(width: CGFloat(rep.pixelsWide) / scr.backingScaleFactor, height: CGFloat(rep.pixelsHigh) / scr.backingScaleFactor)
             }
         } else if let s = pb.string(forType: .string), !s.isEmpty {
-            (img, size) = renderText(s)
+            (img, size) = renderText(s, scale: targetScreen?.backingScaleFactor ?? 2)
         }
         guard let img, size.width > 0 else { NSSound.beep(); return }
-        let m = NSEvent.mouseLocation
         var r = CGRect(x: m.x - size.width / 2, y: m.y - size.height / 2, width: size.width, height: size.height)
-        if let vis = (NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.main)?.visibleFrame {
-            r.origin.x = min(max(vis.minX, r.minX), vis.maxX - r.width)
-            r.origin.y = min(max(vis.minY, r.minY), vis.maxY - r.height)
+        if let vis = targetScreen?.visibleFrame {
+            r.origin.x = min(max(vis.minX, r.minX), max(vis.minX, vis.maxX - r.width))
+            r.origin.y = min(max(vis.minY, r.minY), max(vis.minY, vis.maxY - r.height))
         }
         show(img, frame: r)
     }
 
-    private static func renderText(_ s: String) -> (CGImage?, CGSize) {
+    private static func renderText(_ s: String, scale: CGFloat) -> (CGImage?, CGSize) {
         let text = String(s.prefix(20000))
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.black]
         let str = NSAttributedString(string: text, attributes: attrs)
         let pad: CGFloat = 10
         let bound = str.boundingRect(with: CGSize(width: 600, height: 4000), options: [.usesLineFragmentOrigin, .usesFontLeading])
         let size = CGSize(width: ceil(bound.width) + pad * 2, height: min(ceil(bound.height), 4000) + pad * 2)
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((size.width * scale).rounded()), pixelsHigh: Int((size.height * scale).rounded()),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return (nil, .zero) }
         rep.size = size
@@ -73,7 +73,13 @@ final class PinWindow: NSPanel {
 
     static func closeAll() { for w in all { w.close() } }
 
-    static func applyLevelToAll() { for w in all { w.level = Prefs.shared.pinOnTop ? .floating : .normal } }
+    static func applyLevelToAll() {
+        let onTop = Prefs.shared.pinOnTop
+        for w in all {
+            w.level = onTop ? .floating : .normal
+            w.isFloatingPanel = onTop
+        }
+    }
 
     init(image: CGImage, frame: CGRect) {
         self.image = image
@@ -105,6 +111,7 @@ final class PinWindow: NSPanel {
         let nz = min(max(zoom * f, 0.1), 10)
         guard nz != zoom else { return }
         let old = frame
+        guard old.width > 0, old.height > 0 else { return }
         let size = CGSize(width: baseSize.width * nz, height: baseSize.height * nz)
         // keep the point under the mouse where it is
         let rx = (p.x - old.minX) / old.width, ry = (p.y - old.minY) / old.height

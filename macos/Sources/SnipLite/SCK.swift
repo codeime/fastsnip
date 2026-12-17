@@ -1,3 +1,4 @@
+import os
 import ScreenCaptureKit
 
 /// ScreenCaptureKit's calls, through their completion handlers. Their `async` forms, made by Swift
@@ -15,10 +16,16 @@ enum SCK {
     /// An area of the screen, in global display coordinates (macOS 15.2 and later); nil if it failed.
     @available(macOS 15.2, *)
     static func image(in rect: CGRect) async -> CGImage? {
-        guard let img = try? await bridge({ SCScreenshotManager.captureImage(in: rect, completionHandler: $0) }) else { return nil }
-        // the hold macOS would keep for good, let go; only for an image that comes as the measured one did
-        if keptCount > 0, CFGetRetainCount(img) == keptCount { Unmanaged.passUnretained(img).release() }
-        return img
+        do {
+            let img = try await bridge({ SCScreenshotManager.captureImage(in: rect, completionHandler: $0) })
+            // the hold macOS would keep for good, let go; only for an image that comes as the measured one did
+            let kc = keptCount.withLock { $0 }
+            if kc > 0, CFGetRetainCount(img) == kc { Unmanaged.passUnretained(img).release() }
+            return img
+        } catch {
+            Log.write("SCK area capture failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// The area capture keeps a hold on every image it hands out that it never lets go (macOS 27
@@ -26,8 +33,7 @@ enum SCK {
     /// runs, held by the system outside the app's own memory (some 10 MB a capture on a Retina
     /// display). When `measureAreaCapture` finds it does, this is the reference count such an image
     /// has as it comes (0: it does not, or not known yet), and `image(in:)` lets that hold go.
-    /// (A single word: read from any thread, written on the main one.)
-    private static var keptCount = 0
+    private static let keptCount = OSAllocatedUnfairLock(initialState: 0)
 
     /// Captures a small area and finds out whether macOS keeps a hold on it: once any hold of its
     /// own is over, the image has one reference more than an image made here and brought through
@@ -45,7 +51,7 @@ enum SCK {
         let second = CFGetRetainCount(img), mine = CFGetRetainCount(own)
         let kept = first == second && second == mine + 1
         if kept { Unmanaged.passUnretained(img).release() }
-        await MainActor.run { keptCount = kept ? asItCame : 0 }
+        keptCount.withLock { $0 = kept ? asItCame : 0 }
         Log.write("Area capture keeps its images: \(kept) (\(second) against \(mine), \(asItCame) as it came)")
     }
     private static func ownImage() -> CGImage? {
@@ -55,7 +61,12 @@ enum SCK {
 
     /// One display, as a filter and a configuration say; nil if it failed.
     static func image(_ filter: SCContentFilter, _ cfg: SCStreamConfiguration) async -> CGImage? {
-        try? await bridge { SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg, completionHandler: $0) }
+        do {
+            return try await bridge { SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg, completionHandler: $0) }
+        } catch {
+            Log.write("SCK capture failed: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Turns a call that answers once, with a value or an error, into a value or a thrown error.

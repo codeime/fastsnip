@@ -60,8 +60,9 @@ final class Stitcher {
     private let head: UnsafeMutablePointer<UInt32>       // the header, the footer: height / 2 rows at most
     private let foot: UnsafeMutablePointer<UInt32>
     private let x0: Int, sw: Int                         // the strips: first column, width
-    private struct Slot { var key: UInt32 = 0; var n: Int32 = 0; var r0: Int32 = 0, r1: Int32 = 0, r2: Int32 = 0 }
+    private struct Slot { var epoch: UInt32 = 0; var key: UInt32 = 0; var n: Int32 = 0; var r0: Int32 = 0, r1: Int32 = 0, r2: Int32 = 0 }
     private let table: UnsafeMutablePointer<Slot>
+    private var curEpoch: UInt32 = 0
     /// Overlays: for each canvas row, the screen row (of the area) it was taken from; for each screen
     /// row, how often what it showed of the page disagreed with what that page row looked like
     /// elsewhere (a floating button, a fade over the page's edge stay at their screen rows and
@@ -71,12 +72,8 @@ final class Stitcher {
     private let tsize: Int
     private let vote: UnsafeMutablePointer<Int32>
 
-    /// A small copy of the canvas, `thumbWidth` wide (0: none), each pixel the average of those it
-    /// stands for. Its row t covers reserved rows t*w/tw ..< (t+1)*w/tw; rows tlo..<thi are made.
+    /// Width of the on-demand preview thumbnail (0: none).
     let thumbWidth: Int
-    private let thumb: UnsafeMutablePointer<UInt32>?
-    private let thumbBytes: Int
-    private var tlo = 0, thi = 0
 
     init?(width w: Int, height h: Int, thumbWidth tw: Int = 0) {
         guard w >= 16, h >= 16 else { return nil }
@@ -92,23 +89,17 @@ final class Stitcher {
         canvasBytes = physRows * w * 4
         chashBytes = physRows * Self.strips * 4
         thumbWidth = tw > 0 && tw < w ? tw : 0
-        thumbBytes = thumbWidth > 0 ? (physRows * thumbWidth / w + 2) * thumbWidth * 4 : 0
         guard let c = Self.reserve(canvasBytes) else { return nil }
         guard let ch = Self.reserve(chashBytes) else { munmap(c, canvasBytes); return nil }
-        var th: UnsafeMutableRawPointer?
-        if thumbBytes > 0 {
-            th = Self.reserve(thumbBytes)
-            if th == nil { munmap(c, canvasBytes); munmap(ch, chashBytes); return nil }
-        }
         canvas = c.bindMemory(to: UInt32.self, capacity: physRows * w)
         chash = ch.bindMemory(to: UInt32.self, capacity: physRows * Self.strips)
-        thumb = th?.bindMemory(to: UInt32.self, capacity: thumbBytes / 4)
         fhash = .allocate(capacity: h * Self.strips)
         phash = .allocate(capacity: h * Self.strips)
         shot = .allocate(capacity: w * h)
         head = .allocate(capacity: w * (h / 2))
         foot = .allocate(capacity: w * (h / 2))
         table = .allocate(capacity: t)
+        table.initialize(repeating: Slot(), count: t)
         vote = .allocate(capacity: 2 * h + 1)
         src = .allocate(capacity: physRows)
         doubt = .allocate(capacity: h)
@@ -118,7 +109,6 @@ final class Stitcher {
     deinit {
         if let canvas { munmap(canvas, canvasBytes) }
         munmap(chash, chashBytes)
-        if let thumb { munmap(thumb, thumbBytes) }
         fhash.deallocate(); phash.deallocate(); shot.deallocate(); head.deallocate(); foot.deallocate()
         table.deallocate(); vote.deallocate(); src.deallocate(); doubt.deallocate()
     }
@@ -147,10 +137,10 @@ final class Stitcher {
         return h == 0 ? 1 : h                      // 0 marks a free slot
     }
 
-    private func hashFrame() {
+    private func hashFrame(_ pixels: UnsafeRawPointer, bytesPerRow: Int) {
         let S = Self.strips
         for y in 0..<height {
-            let row = UnsafePointer(shot + y * width + x0)
+            let row = (pixels + y * bytesPerRow + x0 * 4).assumingMemoryBound(to: UInt32.self)
             let out = fhash + y * S
             for s in 0..<S { out[s] = Self.stripHash(row + s * sw, sw) }
         }
@@ -161,10 +151,10 @@ final class Stitcher {
     @inline(__always) private func hashes(_ r: Int) -> UnsafeMutablePointer<UInt32> { chash + (origin + r) * Self.strips }
 
     @inline(__always)
-    private func slot(_ key: UInt32) -> Int {
+    private func slot(_ key: UInt32, epoch: UInt32) -> Int {
         let mask = tsize - 1
         var i = Int(key) & mask
-        while table[i].key != 0 && table[i].key != key { i = (i + 1) & mask }
+        while table[i].epoch == epoch && table[i].key != key { i = (i + 1) & mask }
         return i
     }
 
@@ -175,26 +165,33 @@ final class Stitcher {
         let lo = max(pos - h, top), hi = min(pos + 2 * h, bottom)
         vote.update(repeating: 0, count: nbin)
         for s in 0..<S {
-            table.update(repeating: Slot(), count: tsize)
+            curEpoch &+= 1
+            if curEpoch == 0 {
+                table.update(repeating: Slot(), count: tsize)
+                curEpoch = 1
+            }
+            let ep = curEpoch
             var r = lo
             while r < hi {
                 let key = hashes(r)[s]
-                let i = slot(key)
-                table[i].key = key
-                switch table[i].n {
-                case 0: table[i].r0 = Int32(r)
-                case 1: table[i].r1 = Int32(r)
-                case 2: table[i].r2 = Int32(r)
-                default: break
+                let i = slot(key, epoch: ep)
+                if table[i].epoch != ep {
+                    table[i] = Slot(epoch: ep, key: key, n: 1, r0: Int32(r))
+                } else {
+                    switch table[i].n {
+                    case 1: table[i].r1 = Int32(r)
+                    case 2: table[i].r2 = Int32(r)
+                    default: break
+                    }
+                    table[i].n += 1
                 }
-                table[i].n += 1
                 r += 1
             }
             for y in 0..<h {
                 let key = fhash[y * S + s]
                 if key == phash[y * S + s] { continue }  // as in the frame before: it says nothing about where
-                let e = table[slot(key)]
-                if e.key == 0 || e.n > 3 { continue }    // not on the canvas here, or everywhere on it
+                let e = table[slot(key, epoch: ep)]
+                if e.epoch != ep || e.n > 3 { continue } // not on the canvas here, or everywhere on it
                 for j in 0..<Int(e.n) {
                     let row = Int(j == 0 ? e.r0 : j == 1 ? e.r1 : e.r2)
                     let bin = row - y - base
@@ -203,8 +200,11 @@ final class Stitcher {
             }
         }
         var best = -1, most: Int32 = 0, next: Int32 = 0
-        for i in 0..<nbin where vote[i] > most { most = vote[i]; best = i }
-        for i in 0..<nbin where i != best && vote[i] > next { next = vote[i] }
+        for i in 0..<nbin {
+            let v = vote[i]
+            if v > most { next = most; most = v; best = i }
+            else if v > next { next = v }
+        }
         if most >= Int32(max(16, h / 8)) && most >= 2 * next { return base + best }
         // What changed is on the canvas nowhere near (something on the page changed where it
         // stands, or the page went too far). Still in place if the frame looks like the canvas there,
@@ -264,65 +264,32 @@ final class Stitcher {
         full = roomAbove == 0
     }
 
-    // MARK: the small copy
-
-    private func thumbRow(_ t: Int) {
-        guard let thumb, let canvas else { return }
-        let w = width, tw = thumbWidth
-        let y0 = t * w / tw, y1 = (t + 1) * w / tw
-        let d = thumb + t * tw
-        for x in 0..<tw {
-            let xa = x * w / tw, xb = (x + 1) * w / tw
-            var b = 0, g = 0, r = 0
-            let n = max((xb - xa) * (y1 - y0), 1)
-            for y in y0..<y1 {
-                let p = canvas + y * w
-                for i in xa..<xb {
-                    let v = Int(p[i])
-                    b += v & 255; g += v >> 8 & 255; r += v >> 16 & 255
-                }
-            }
-            d[x] = 0xFF00_0000 | UInt32(r / n) << 16 | UInt32(g / n) << 8 | UInt32(b / n)
-        }
-    }
-
-    /// Every small row whose canvas rows are all there, made; those whose are not, dropped.
-    private func thumbUpdate() {
-        guard thumbWidth > 0 else { return }
-        let w = width, tw = thumbWidth, pt = origin + top, pb = origin + bottom
-        func start(_ t: Int) -> Int { t * w / tw }
-        while thi > tlo && start(thi) > pb { thi -= 1 }
-        while tlo < thi && start(tlo) < pt { tlo += 1 }
-        if tlo == thi {
-            var t = pt * tw / w
-            while start(t) < pt { t += 1 }
-            tlo = t; thi = t
-        }
-        while start(thi + 1) <= pb { thumbRow(thi); thi += 1 }
-        while tlo > 0 && start(tlo - 1) >= pt { tlo -= 1; thumbRow(tlo) }
-    }
-
     // MARK: frames
 
-    /// A frame of the area: `width` x `height` pixels, 32-bit BGRA (or any 32-bit layout, the same
-    /// every time), `bytesPerRow` apart. False when it is the same as the one before.
-    @discardableResult
-    func add(_ pixels: UnsafeRawPointer, bytesPerRow: Int) -> Bool {
-        guard canvas != nil else { return false }
+    private func copyShot(_ pixels: UnsafeRawPointer, bytesPerRow: Int) {
         let rowBytes = width * 4
         if bytesPerRow == rowBytes {
             UnsafeMutableRawPointer(shot).copyMemory(from: pixels, byteCount: rowBytes * height)
         } else {
             for y in 0..<height { UnsafeMutableRawPointer(shot + y * width).copyMemory(from: pixels + y * bytesPerRow, byteCount: rowBytes) }
         }
-        hashFrame()
+    }
+
+    /// A frame of the area: `width` x `height` pixels, 32-bit BGRA (or any 32-bit layout, the same
+    /// every time), `bytesPerRow` apart. False when it is the same as the one before.
+    @discardableResult
+    func add(_ pixels: UnsafeRawPointer, bytesPerRow: Int) -> Bool {
+        guard canvas != nil else { return false }
+        hashFrame(pixels, bytesPerRow: bytesPerRow)
         let S = Self.strips, h = height
+        if started && memcmp(fhash, phash, h * S * 4) == 0 {
+            return false
+        }
+        copyShot(pixels, bytesPerRow: bytesPerRow)
         if !started {
             started = true
             append(0, h)
             rawTop = true; rawBottom = true
-        } else if memcmp(fhash, phash, h * S * 4) == 0 {
-            return false
         } else if let at = place() {
             lost = false
             if at != pos { moved(to: at) }
@@ -330,7 +297,6 @@ final class Stitcher {
             lost = true
         }
         swap(&fhash, &phash)
-        thumbUpdate()
         return true
     }
 
@@ -351,8 +317,9 @@ final class Stitcher {
         repair(at, from: he, to: h - fe)
         if low > bottom { append(bottom - at, low - bottom); rawBottom = fe == 0; bottomCut = 0 }
         if high < top { prepend(he, top - high); rawTop = he == 0; topCut = 0 }
-        // the frame begins the canvas: the header's copy is its rows right above it
+        // the frame begins or ends the canvas: refresh the full header / footer slice
         if headRows > 0 && pos + headRows == top { head.update(from: shot, count: headRows * width) }
+        if footRows > 0 && pos + height - footRows == bottom { foot.update(from: shot + (height - footRows) * width, count: footRows * width) }
     }
 
     /// The frame's rows from..<to, placed at `at`, against the canvas rows they show again. Agreeing,
@@ -365,7 +332,6 @@ final class Stitcher {
         let S = Self.strips
         var y = max(from, top - at)
         let end = min(to, bottom - at)
-        var lo = Int.max, hi = Int.min
         while y < end {
             let r = at + y, was = Int(src[origin + r])
             if was != y && was >= 0 && was < height {
@@ -382,18 +348,11 @@ final class Stitcher {
                         px(canvas, r).update(from: shot + y * width, count: width)
                         hashes(r).update(from: fhash + y * S, count: S)
                         src[origin + r] = Int16(y)
-                        lo = min(lo, r); hi = max(hi, r)
                     }
                 }
             }
             y += 1
         }
-        guard lo <= hi, thumbWidth > 0 else { return }
-        // the small rows over the mended ones, made again
-        let w = width, tw = thumbWidth
-        var t = max((origin + lo) * tw / w, tlo)
-        let last = min((origin + hi) * tw / w, thi - 1)
-        while t <= last { thumbRow(t); t += 1 }
     }
 
     /// A header `n` rows tall seen in this frame. Its height is the least seen: a few plain rows
@@ -430,15 +389,23 @@ final class Stitcher {
     /// The same at the bottom, for a footer.
     private func keepFooter(_ n: Int) {
         if footRows == 0 {
-            if rawBottom && bottom - n > top { bottom -= n; bottomCut = n }
+            if rawBottom && bottom - n > top, let canvas {
+                foot.update(from: px(canvas, bottom - n), count: n * width)
+                bottom -= n; bottomCut = n
+            } else {
+                foot.update(from: shot + (height - n) * width, count: n * width)
+            }
             rawBottom = false
             footRows = n
-        } else if n < footRows {
+            return
+        }
+        if n < footRows {
             let k = min(footRows - n, bottomCut)
             bottom += k; bottomCut -= k
-            footRows = n
+            footRows -= k
         }
-        foot.update(from: shot + (height - footRows) * width, count: footRows * width)
+        let m = min(n, footRows)
+        (foot + (footRows - m) * width).update(from: shot + (height - m) * width, count: m * width)
     }
 
     /// The end: below the canvas what the last frame has there, or the footer; above it the header.
@@ -458,7 +425,6 @@ final class Stitcher {
             top -= headRows
         }
         headRows = 0; footRows = 0
-        thumbUpdate()
     }
 
     private final class Mapping { let base: UnsafeMutableRawPointer, length: Int
@@ -491,14 +457,44 @@ final class Stitcher {
     /// whether the copy goes on above it, below it.
     struct Thumb { let image: CGImage; let mark: CGRect?; let above: Bool, below: Bool }
 
-    /// `maxRows` rows at most of the small copy, around where the page is now.
+    /// `maxRows` rows at most of the small copy, around where the page is now (on-demand 2x2 SWAR box sample).
     func thumbImage(maxRows limit: Int) -> Thumb? {
-        guard let thumb, thi > tlo, limit > 0 else { return nil }
+        guard let canvas, thumbWidth > 0, bottom > top, limit > 0 else { return nil }
         let tw = thumbWidth, w = width
+        let pt = origin + top, pb = origin + bottom
+        func start(_ t: Int) -> Int { t * w / tw }
+        var tlo = pt * tw / w
+        while start(tlo) < pt { tlo += 1 }
+        var thi = pb * tw / w
+        while start(thi) > pb { thi -= 1 }
+        guard thi > tlo else { return nil }
         let m0 = (origin + pos) * tw / w, m1 = (origin + pos + height) * tw / w
         let shown = min(limit, thi - tlo)
         let from = min(max((m0 + m1) / 2 - shown / 2, tlo), thi - shown)
-        let data = Data(bytes: thumb + from * tw, count: shown * tw * 4)
+        let srcY0 = max(pt, start(from))
+        let srcY1 = min(pb, max(srcY0 + 1, start(from + shown)))
+        let srcH = srcY1 - srcY0
+        let dyHalf = max(1, srcH / shown / 2)
+        let dxHalf = max(1, w / tw / 2)
+        var data = Data(count: shown * tw * 4)
+        data.withUnsafeMutableBytes { dstRaw in
+            guard let dst = dstRaw.baseAddress?.assumingMemoryBound(to: UInt32.self) else { return }
+            let srcBase = canvas + srcY0 * w
+            for t in 0..<shown {
+                let y0 = t * srcH / shown
+                let y1 = min(srcH - 1, y0 + dyHalf)
+                let r0 = srcBase + y0 * w, r1 = srcBase + y1 * w
+                let dRow = dst + t * tw
+                for x in 0..<tw {
+                    let x0 = x * w / tw
+                    let x1 = min(w - 1, x0 + dxHalf)
+                    let p0 = r0[x0], p1 = r0[x1], p2 = r1[x0], p3 = r1[x1]
+                    let rb = ((p0 & 0x00FF_00FF) &+ (p1 & 0x00FF_00FF) &+ (p2 & 0x00FF_00FF) &+ (p3 & 0x00FF_00FF)) >> 2
+                    let g  = ((p0 & 0x0000_FF00) &+ (p1 & 0x0000_FF00) &+ (p2 & 0x0000_FF00) &+ (p3 & 0x0000_FF00)) >> 2
+                    dRow[x] = 0xFF00_0000 | (rb & 0x00FF_00FF) | (g & 0x0000_FF00)
+                }
+            }
+        }
         guard let provider = CGDataProvider(data: data as CFData),
               let img = CGImage(width: tw, height: shown, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: tw * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
