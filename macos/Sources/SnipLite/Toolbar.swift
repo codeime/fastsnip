@@ -327,6 +327,9 @@ final class Toolbar: NSView {
     /// wheel over it steps through them.
     private let styleButton = LineStyleButton()
     private(set) var lineStyle: LineStyle = .solid
+    var onCornerRadius: ((CGFloat) -> Void)?
+    private let radiusButton = RadiusButton()
+    private(set) var cornerRadius: CGFloat = Prefs.shared.rectRadius
     var onMosaicSolid: ((Bool) -> Void)?
     /// The toolbar changed size (the second row's buttons depend on the tool and mosaic mode).
     var onResize: (() -> Void)?
@@ -587,6 +590,15 @@ final class Toolbar: NSView {
         styleButton.onStep = { [weak self] d in self?.stepLineStyle(d) }
         sliderTips.append((styleButton, { L.t("lineStyle") }))
         paletteRow.addSubview(styleButton)
+        radiusButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.setCornerRadius(self.cornerRadius > 0 ? 0 : 8)
+        }
+        radiusButton.onStep = { [weak self] d in self?.stepCornerRadius(d) }
+        sliderTips.append((radiusButton, { [weak self] in
+            String(format: L.t("cornerRadiusTip"), "\(Int((self?.cornerRadius ?? 0).rounded()))")
+        }))
+        paletteRow.addSubview(radiusButton)
         for _ in 0..<5 {
             let sep = NSView(frame: NSRect(x: 0, y: 9, width: 1, height: unit - 14))
             sep.wantsLayer = true; seps.append(sep)
@@ -657,9 +669,15 @@ final class Toolbar: NSView {
         // the line style (solid, dashed, dotted, dash-dot): for the shapes and the pen
         if tool?.hasLineStyle == true {
             put(styleButton)
+            if tool == .rect {
+                put(radiusButton)
+            } else {
+                radiusButton.isHidden = true
+            }
             sep(3)
         } else {
             styleButton.isHidden = true
+            radiusButton.isHidden = true
             paletteSeps[3].isHidden = true
         }
         if tool == .mosaic {
@@ -705,6 +723,7 @@ final class Toolbar: NSView {
     private func refreshPalette() {
         for (m, b) in modeButtons { b.selected = m == mosaicMode }
         styleButton.show(lineStyle)
+        radiusButton.value = cornerRadius
         let colorUsed = tool != .mosaic || mosaicSolid
         swatch.show(color, opacity: opacity)
         mosaicSwatch.selected = !colorUsed
@@ -749,6 +768,19 @@ final class Toolbar: NSView {
         lineStyle = s
         refreshPalette()
         if notify { onLineStyle?(s) }
+    }
+
+    /// Corner radius for rectangles (`notify`: as chosen here, for the next drawing and a selected one).
+    func setCornerRadius(_ r: CGFloat, notify: Bool = true) {
+        let clamped = min(Annotation.maxCornerRadius, max(0, r.rounded()))
+        cornerRadius = clamped
+        radiusButton.value = clamped
+        if notify { onCornerRadius?(clamped) }
+    }
+
+    private func stepCornerRadius(_ d: Int) {
+        let step: CGFloat = cornerRadius >= 12 ? 2 : 1
+        setCornerRadius(cornerRadius + CGFloat(d) * step)
     }
 
     func setMosaicSolid(_ on: Bool, notify: Bool = true) {
@@ -1347,5 +1379,77 @@ final class ToolTip: NSView {
         p.lineWidth = 0.5
         p.stroke()
         text.draw(at: NSPoint(x: 8, y: (bounds.height - text.size().height) / 2))
+    }
+}
+
+/// Compact corner-radius button for rectangles: shows a live corner arc + pixel value;
+/// wheel / trackpad adjusts directly, click toggles between 0 and 8.
+final class RadiusButton: NSView {
+    var value: CGFloat = 0 { didSet { if oldValue != value { needsDisplay = true } } }
+    var onClick: (() -> Void)?
+    var onStep: ((Int) -> Void)?
+    private var hover = false { didSet { if oldValue != hover { needsDisplay = true } } }
+    private var wheel = WheelSteps()
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 42, height: 32))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { L.t("cornerRadius") }
+    override func accessibilityValue() -> Any? { "\(Int(value.rounded()))" }
+    override func accessibilityPerformPress() -> Bool { onClick?(); return true }
+
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+    override func scrollWheel(with event: NSEvent) {
+        let s = wheel.steps(event, every: 8)
+        if s != 0 { onStep?(s) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 2, dy: 2)
+        if hover || value > 0 {
+            (value > 0 ? Palette.accent.withAlphaComponent(hover ? 0.22 : 0.14) : NSColor.labelColor.withAlphaComponent(0.08)).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+        }
+        // Small corner icon on the left that visually bends as `value` grows (0 = sharp corner, >0 = rounded arc)
+        let color: NSColor = value > 0 ? Palette.accent : .labelColor
+        color.setStroke()
+        let p = NSBezierPath()
+        p.lineWidth = 1.5
+        p.lineCapStyle = .round
+        p.lineJoinStyle = .round
+        let x0: CGFloat = 7, y0: CGFloat = 11, x1: CGFloat = 17, y1: CGFloat = 21
+        let cr = min(7, max(0, value / 4))
+        p.move(to: NSPoint(x: x0, y: y0))
+        if cr > 0.5 {
+            p.line(to: NSPoint(x: x0, y: y1 - cr))
+            p.curve(to: NSPoint(x: x0 + cr, y: y1),
+                    controlPoint1: NSPoint(x: x0, y: y1),
+                    controlPoint2: NSPoint(x: x0, y: y1))
+            p.line(to: NSPoint(x: x1, y: y1))
+        } else {
+            p.line(to: NSPoint(x: x0, y: y1))
+            p.line(to: NSPoint(x: x1, y: y1))
+        }
+        p.stroke()
+        // Value label on the right
+        let label = "\(Int(value.rounded()))"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: color,
+        ]
+        let sz = (label as NSString).size(withAttributes: attrs)
+        (label as NSString).draw(at: NSPoint(x: 20, y: (bounds.height - sz.height) / 2), withAttributes: attrs)
     }
 }

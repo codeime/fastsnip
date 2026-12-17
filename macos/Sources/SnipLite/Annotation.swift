@@ -45,9 +45,9 @@ enum LineStyle: String, CaseIterable {
     func dashes(_ w: CGFloat) -> [CGFloat] {
         switch self {
         case .solid: return []
-        case .dashed: return [w * 3.5 + 2, w * 2.5 + 2]
-        case .dotted: return [0, w * 2 + 1]
-        case .dashDot: return [w * 3.5 + 2, w * 2 + 1.5, 0, w * 2 + 1.5]
+        case .dashed: return [w * 2.8 + 2, w * 1.8 + 1.5]
+        case .dotted: return [0, w * 1.6 + 1]
+        case .dashDot: return [w * 2.8 + 2, w * 1.6 + 1.2, 0, w * 1.6 + 1.2]
         }
     }
 
@@ -121,6 +121,7 @@ struct Annotation {
     var mosaicMode: MosaicMode = .rect
     var solid = false                 // hide with the color instead of mosaic
     var lineStyle: LineStyle = .solid // shapes and the pen
+    var cornerRadius: CGFloat = 0     // rect: 0 = sharp, >0 = rounded
     var points: [CGPoint]          // shapes: [start, end]; strokes: the path; text / number: [origin]
     var text: String = ""
     var number: Int = 0
@@ -174,6 +175,7 @@ struct Annotation {
 
     /// The largest width per tool: lines up to 40, text up to about 72 pt, numbers up to a 30 pt radius.
     static func maxWidth(_ t: Tool) -> CGFloat { t == .text ? 24 : (t == .number ? 20 : 40) }
+    static let maxCornerRadius: CGFloat = 40
 
     /// Whether the wheel and the size buttons change it: not a hide box (its size is the box).
     var hasWidth: Bool { tool != .mosaic || mosaicMode == .brush }
@@ -216,7 +218,14 @@ struct Annotation {
         }
         switch tool {
         case .rect:
-            ctx.stroke(CGRect(p0, p1))
+            let r = CGRect(p0, p1)
+            let cr = min(max(0, cornerRadius), min(r.width, r.height) / 2)
+            if cr > 0.5 {
+                ctx.addPath(CGPath(roundedRect: r, cornerWidth: cr, cornerHeight: cr, transform: nil))
+                ctx.strokePath()
+            } else {
+                ctx.stroke(r)
+            }
         case .ellipse:
             ctx.strokeEllipse(in: CGRect(p0, p1))
         case .line:
@@ -385,6 +394,64 @@ extension Annotation {
         tool == .rect || tool == .ellipse || (tool == .mosaic && mosaicMode == .rect)
     }
 
+    /// Outward padding from `bounds` to the dashed selection box for stroked shapes.
+    var boxPad: CGFloat { tool == .rect || tool == .ellipse ? width / 2 + 3 : 0 }
+
+    /// The 4 visual grab corners on the dashed box for stroked shapes (same as `handlePoints` when `boxPad == 0`).
+    var boxHandles: [CGPoint] {
+        guard isBox, points.count >= 2 else { return handlePoints }
+        let pad = boxPad
+        return Self.corners(CGRect(points[0], points[1]).insetBy(dx: -pad, dy: -pad))
+    }
+
+    /// Effective corner radius clamped to half the shorter side of a rectangle.
+    var effectiveCornerRadius: CGFloat {
+        guard tool == .rect, points.count >= 2 else { return 0 }
+        let r = CGRect(points[0], points[1])
+        return min(max(0, cornerRadius), min(r.width, r.height) / 2)
+    }
+
+    /// Inner top-right handle for interactively dragging a rectangle's corner radius.
+    /// Uses Apple's concentric corner formula: `R_handle = max(0, cr - width/2 - gap)` around the
+    /// exact same corner arc center `C = (r.maxX - cr, r.minY + cr)`, keeping a constant `gap` inside the stroke.
+    static let radiusGap: CGFloat = 8
+    private static let radiusSlope: CGFloat = 1 - sqrt(2) / 2
+
+    /// Concentric geometry for the top-right corner handle: `(cornerBoxTopRight, arcCenter, handleRadius, grabPoint)`.
+    var concentricHandle: (corner: CGPoint, center: CGPoint, radius: CGFloat, grab: CGPoint)? {
+        guard tool == .rect, points.count >= 2 else { return nil }
+        let r = CGRect(points[0], points[1])
+        let maxR = min(r.width, r.height) / 2
+        let inset = width / 2 + Self.radiusGap
+        guard maxR >= inset + 6 else { return nil }
+        let cr = effectiveCornerRadius
+        let corner = CGPoint(x: r.maxX - inset, y: r.minY + inset)
+        let rHandle = max(0, cr - inset)
+        let c = CGPoint(x: r.maxX - cr, y: r.minY + cr)
+        let diag = sqrt(2) / 2
+        let grab: CGPoint
+        if rHandle > 2.2 {
+            grab = CGPoint(x: c.x + rHandle * diag, y: c.y - rHandle * diag)
+        } else {
+            let d = inset + cr * Self.radiusSlope
+            grab = CGPoint(x: r.maxX - min(maxR - 4, d), y: r.minY + min(maxR - 4, d))
+        }
+        return (corner, c, rHandle, grab)
+    }
+
+    var radiusHandle: CGPoint? { concentricHandle?.grab }
+
+    /// Updates `cornerRadius` smoothly from a relative diagonal drag delta (down-left positive, up-right negative).
+    mutating func adjustCornerRadius(from orig: Annotation, start: CGPoint, to p: CGPoint) {
+        guard tool == .rect, points.count >= 2 else { return }
+        let r = CGRect(points[0], points[1])
+        let maxR = min(Self.maxCornerRadius, min(r.width, r.height) / 2)
+        // Project drag onto the down-left 45° diagonal (-1, +1)/√2
+        let diagDelta = ((start.x - p.x) + (p.y - start.y)) * 0.70710678
+        let next = (orig.cornerRadius + diagDelta / Self.radiusSlope).rounded()
+        cornerRadius = next <= 1 ? 0 : min(maxR, next)
+    }
+
     /// Points that can be dragged to reshape it: the two ends of a line or an arrow, the four
     /// corners of a box. Other kinds are only moved.
     var handlePoints: [CGPoint] {
@@ -506,6 +573,12 @@ extension Annotation {
             return Self.distance(p, p0, p1) <= max(6, width / 2 + 4) || Self.arrowPath(from: p0, to: p1, width: width).contains(p)
         case .rect:
             let r = CGRect(p0, p1), t = max(6, width / 2 + 4)
+            let cr = min(max(0, cornerRadius), min(r.width, r.height) / 2)
+            if cr > 0.5 {
+                guard r.insetBy(dx: -t, dy: -t).contains(p) else { return false }
+                let path = CGPath(roundedRect: r, cornerWidth: cr, cornerHeight: cr, transform: nil)
+                return path.copy(strokingWithWidth: t * 2, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(p)
+            }
             let inner = r.insetBy(dx: t, dy: t)
             return r.insetBy(dx: -t, dy: -t).contains(p) && (inner.isNull || inner.isEmpty || !inner.contains(p))
         case .ellipse:

@@ -154,9 +154,9 @@ struct NumberTests {
 @Suite struct LineStyleTests {
     @Test func dashesFollowTheWidth() {
         #expect(LineStyle.solid.dashes(3).isEmpty)
-        #expect(LineStyle.dashed.dashes(2) == [9, 7])
-        #expect(LineStyle.dotted.dashes(4) == [0, 9])
-        #expect(LineStyle.dashDot.dashes(2) == [9, 5.5, 0, 5.5])
+        #expect(LineStyle.dashed.dashes(2) == [7.6, 5.1])
+        #expect(LineStyle.dotted.dashes(4) == [0, 7.4])
+        #expect(LineStyle.dashDot.dashes(2) == [7.6, 4.4, 0, 4.4])
         #expect(LineStyle.dashed.dashes(8)[0] > LineStyle.dashed.dashes(2)[0])
     }
 
@@ -184,7 +184,7 @@ struct NumberTests {
 }
 
 /// The colors at hand, and the color kept between captures.
-@Suite struct ColorTests {
+@Suite(.serialized) struct ColorTests {
     @Test func nineColorsLightOnesKnown() {
         #expect(Palette.colors.count == 9)
         #expect(Palette.isLight(.white) && Palette.isLight(Palette.color(0xFDD835)))

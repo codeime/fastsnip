@@ -165,5 +165,34 @@ struct AuditRegressionTests {
         let img = st.makeImage()
         #expect(img != nil)
         #expect((img?.height ?? 0) >= 60 + h)
+        let ellipse = Annotation(tool: .ellipse, color: .red, width: 24, points: [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200)])
+        let expected = ellipse.bounds.insetBy(dx: -ellipse.boxPad, dy: -ellipse.boxPad)
+        #expect(ellipse.boxHandles == Annotation.corners(expected))
+    }
+
+    @Test func roundedRectHitAndRadiusHandle() {
+        var r = Annotation(tool: .rect, color: .red, width: 4, cornerRadius: 20, points: [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200)])
+        // Sharp corner point (100, 100) is outside the 20pt rounded arc -> should NOT hit
+        #expect(!r.hit(CGPoint(x: 100, y: 100)))
+        // Midpoint of top edge -> MUST hit
+        #expect(r.hit(CGPoint(x: 200, y: 100)))
+        // Concentric handle: R_handle = cr - width/2 - gap = 20 - 2 - 8 = 10
+        let ch = r.concentricHandle!
+        #expect(ch.radius == 10)
+        #expect(ch.center == CGPoint(x: 280, y: 120))
+        // Thick stroke pushes handle inward by width/2 + gap = 12 + 8 = 20
+        let thick = Annotation(tool: .rect, color: .red, width: 24, cornerRadius: 0, points: [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 200)])
+        #expect(thick.concentricHandle?.corner == CGPoint(x: 280, y: 120))
+        // Zero-jump relative drag: dragging 0 px keeps exact radius
+        let orig = r
+        let start = ch.grab
+        r.adjustCornerRadius(from: orig, start: start, to: start)
+        #expect(r.cornerRadius == 20)
+        // Dragging up-right reduces radius to 0
+        r.adjustCornerRadius(from: orig, start: start, to: CGPoint(x: start.x + 20, y: start.y - 20))
+        #expect(r.cornerRadius == 0)
+        // Dragging down-left increases radius clamped to maxCornerRadius
+        r.adjustCornerRadius(from: orig, start: start, to: CGPoint(x: start.x - 40, y: start.y + 40))
+        #expect(r.cornerRadius == Annotation.maxCornerRadius)
     }
 }

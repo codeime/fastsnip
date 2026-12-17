@@ -179,6 +179,12 @@ final class Prefs {
         d.set(s.rawValue, forKey: "lineStyle.\(t)")
     }
 
+    /// Remembered corner radius for rectangles (0 = sharp corners).
+    var rectRadius: CGFloat {
+        get { min(Annotation.maxCornerRadius, max(0, CGFloat(d.double(forKey: "rectRadius")))) }
+        set { d.set(Double(min(Annotation.maxCornerRadius, max(0, newValue))), forKey: "rectRadius") }
+    }
+
     func setWidth(_ w: CGFloat, for t: Tool) {
         widths[t] = w
         d.set(Double(w), forKey: "width.\(t)")

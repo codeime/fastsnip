@@ -196,6 +196,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         case none, newSelection, move(CGPoint, CGRect), resize(Int, CGRect), draw
         case moveAnnotation(Int, CGPoint, Annotation)     // index, where the drag began, as it was
         case dragHandle(Int, Int, Annotation)             // index, handle, as it was
+        case dragRadius(Int, CGPoint, Annotation)          // rect index, drag start, as it was
         case scaleTextBox(Int, CGPoint, CGFloat, CGFloat) // corner, the fixed corner, start height, start width
         case moveTextBox(CGPoint, CGPoint)                // where the drag began, the box's origin then
     }
@@ -300,6 +301,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         toolbar.onMosaicMode = { [weak self] m in self?.pickMosaicMode(m) }
         toolbar.onMosaicSolid = { [weak self] on in self?.pickMosaicSolid(on) }
         toolbar.onLineStyle = { [weak self] s in self?.pickLineStyle(s) }
+        toolbar.onCornerRadius = { [weak self] r in self?.pickCornerRadius(r) }
         toolbar.onResize = { [weak self] in self?.placeToolbar() }
         toolbar.onCommand = { [weak self] c in self?.command(c) }
     }
@@ -522,6 +524,8 @@ final class OverlayView: NSView, NSTextViewDelegate {
                 return c % 2 == 0 ? Cursors.resizeNWSE : Cursors.resizeNESW
             } else if let tv = textView as? TextBox, tv.onEdge(p) {
                 return Cursors.move
+            } else if radiusHandleAt(p) != nil {
+                return Cursors.resizeNESW
             } else if let (i, h) = handle {
                 // the ends of a line move freely; a box corner resizes along its diagonal
                 let a = annotations[i]
@@ -564,6 +568,10 @@ final class OverlayView: NSView, NSTextViewDelegate {
             }
             if textView != nil { commitText(); if tool == .text { drag = .none; return } }
             pendingUndo = annotations
+            if let i = radiusHandleAt(p) {
+                drag = .dragRadius(i, p, annotations[i])
+                return
+            }
             if let (i, h) = annotationHandle(at: p) {
                 drag = .dragHandle(i, h, annotations[i])
                 return
@@ -589,7 +597,8 @@ final class OverlayView: NSView, NSTextViewDelegate {
                     drag = .none
                 default:
                     current = Annotation(tool: t, color: drawColor, width: width, mosaicMode: mosaicMode, solid: mosaicSolid,
-                                         lineStyle: t.hasLineStyle ? Prefs.shared.lineStyle(for: t) : .solid, points: [p, p])
+                                         lineStyle: t.hasLineStyle ? Prefs.shared.lineStyle(for: t) : .solid,
+                                         cornerRadius: t == .rect ? Prefs.shared.rectRadius : 0, points: [p, p])
                     if current?.isStrokeLike == true { current?.points = [p] }
                     drag = .draw
                 }
@@ -675,8 +684,22 @@ final class OverlayView: NSView, NSTextViewDelegate {
                 width = a.width
                 toolbar.setWidth(a.width)
             } else if shift, others.count == 2 { a.moveHandle(h, to: constrain(others[1 - h], q, a.tool)) }
+            else if orig.boxPad > 0 {
+                let pad = orig.boxPad
+                let right = h == 1 || h == 2, down = h == 2 || h == 3
+                a.moveHandle(h, to: CGPoint(x: q.x - (right ? pad : -pad), y: q.y - (down ? pad : -pad)))
+            }
             else { a.moveHandle(h, to: q) }
             annotations[i] = a
+        case .dragRadius(let i, let start, let orig):
+            guard i < annotations.count else { break }
+            keepUndo()
+            var a = orig
+            a.adjustCornerRadius(from: orig, start: start, to: p)
+            annotations[i] = a
+            Prefs.shared.rectRadius = a.cornerRadius
+            toolbar.setCornerRadius(a.cornerRadius, notify: false)
+            showRadiusHUD()
         case .none: break
         }
         needsDisplay = true
@@ -701,7 +724,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             current = nil
         case .scaleTextBox, .moveTextBox:
             window?.makeFirstResponder(textView)                // back to typing
-        case .moveAnnotation, .dragHandle, .none: break
+        case .moveAnnotation, .dragHandle, .dragRadius, .none: break
         }
         pendingUndo = nil
         updateCursor(convert(event.locationInWindow, from: nil))
@@ -743,8 +766,11 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     override func scrollWheel(with event: NSEvent) {
         if phase == .edit, selected != nil || tool != nil {
-            // ⌥ + wheel: the opacity (as on pins); the wheel: the size
-            if event.modifierFlags.contains(.option) { scrollOpacity(event) } else { scrollWidth(event) }
+            // ⌥ + wheel: opacity; ⇧ + wheel: rect corner radius; wheel: size
+            if event.modifierFlags.contains(.option) { scrollOpacity(event) }
+            else if event.modifierFlags.contains(.shift), (selected.map { annotations[$0].tool == .rect } ?? (tool == .rect)) {
+                scrollCornerRadius(event)
+            } else { scrollWidth(event) }
             return
         }
         guard phase == .select else { return }
@@ -795,16 +821,42 @@ final class OverlayView: NSView, NSTextViewDelegate {
         pickOpacity(o)
         toolbar.setOpacity(o)
         hudOpacity = true
+        hudRadius = false
         sizeHUDUntil = Date().addingTimeInterval(0.9)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) { [weak self] in self?.needsDisplay = true }
         needsDisplay = true
     }
 
-    /// The preview shows the opacity (⌥ + wheel) rather than the size.
+    /// The preview shows the opacity (⌥ + wheel) or corner radius (⇧ + wheel) rather than the size.
     private var hudOpacity = false
+    private var hudRadius = false
+
+    private func showRadiusHUD() {
+        hudOpacity = false
+        hudRadius = true
+        sizeHUDUntil = Date().addingTimeInterval(0.9)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) { [weak self] in self?.needsDisplay = true }
+    }
+
+    private func scrollCornerRadius(_ e: NSEvent) {
+        let steps = wheel.steps(e, every: 8)
+        guard steps != 0 else { return }
+        let base = selected.map { annotations[$0].cornerRadius } ?? Prefs.shared.rectRadius
+        var r = base
+        for _ in 0..<abs(steps) {
+            let step: CGFloat = r >= 12 ? 2 : 1
+            r += steps > 0 ? step : -step
+        }
+        r = min(Annotation.maxCornerRadius, max(0, r.rounded()))
+        pickCornerRadius(r)
+        toolbar.setCornerRadius(r, notify: false)
+        showRadiusHUD()
+        needsDisplay = true
+    }
 
     private func setWidth(_ w: CGFloat, preview: Bool) {
         hudOpacity = false
+        hudRadius = false
         width = w
         toolbar.setWidth(w)
         restyleText()
@@ -830,6 +882,13 @@ final class OverlayView: NSView, NSTextViewDelegate {
         }
         if hudOpacity {
             let label = "\(Int(((selected.map { annotations[$0].color.alphaComponent } ?? opacity) * 100).rounded()))%"
+            if let anchor = drawingBeingSized() { drawHUDLabel(label, below: anchor, centerX: anchor.midX) }
+            else { drawHUDLabel(label, below: CGRect(x: mouse.x, y: mouse.y, width: 0, height: 0)) }
+            return
+        }
+        if hudRadius {
+            let r = selected.map { annotations[$0].cornerRadius } ?? Prefs.shared.rectRadius
+            let label = "R \(Int(r.rounded()))"
             if let anchor = drawingBeingSized() { drawHUDLabel(label, below: anchor, centerX: anchor.midX) }
             else { drawHUDLabel(label, below: CGRect(x: mouse.x, y: mouse.y, width: 0, height: 0)) }
             return
@@ -1005,6 +1064,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         toolbar.setOpacity(opacity)                   // and opacity
         toolbar.setColor(baseColor)                   // and color
         if let t, t.hasLineStyle { toolbar.setLineStyle(Prefs.shared.lineStyle(for: t), notify: false) }   // and line style
+        if t == .rect { toolbar.setCornerRadius(Prefs.shared.rectRadius, notify: false) }
         placeToolbar()
         updateCursor(mouse)
     }
@@ -1079,6 +1139,13 @@ final class OverlayView: NSView, NSTextViewDelegate {
         return annotations.indices.reversed().first { (tool == nil || annotations[$0].tool == tool) && annotations[$0].hit(p) }
     }
 
+    /// The inner top-right corner-radius handle of a selected rectangle under `p`.
+    private func radiusHandleAt(_ p: CGPoint) -> Int? {
+        guard phase == .edit, let i = selected, i < annotations.count,
+              let rh = annotations[i].radiusHandle, hypot(rh.x - p.x, rh.y - p.y) <= 10 else { return nil }
+        return i
+    }
+
     /// An end or a corner of the selected annotation under `p`.
     private func annotationHandle(at p: CGPoint) -> (Int, Int)? {
         guard phase == .edit, let i = selected, i < annotations.count else { return nil }
@@ -1091,6 +1158,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         switch a.tool {
         case .text: return a.textHandles
         case .number: return a.numberHandles
+        case .rect, .ellipse: return a.boxHandles
         default: return a.isStrokeLike ? a.strokeHandles : a.handlePoints
         }
     }
@@ -1113,6 +1181,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             toolbar.setColor(baseColor)
         }
         if a.tool.hasLineStyle { toolbar.setLineStyle(a.lineStyle, notify: false) }
+        if a.tool == .rect { toolbar.setCornerRadius(a.cornerRadius, notify: false) }
         if a.hasColor {
             opacity = a.color.alphaComponent
             toolbar.setOpacity(a.color.alphaComponent)
@@ -1171,6 +1240,16 @@ final class OverlayView: NSView, NSTextViewDelegate {
         annotations[k].lineStyle = s
     }
 
+    /// Rectangle corner radius: remembered for next rectangles and applied to the selected one.
+    private func pickCornerRadius(_ r: CGFloat) {
+        Prefs.shared.rectRadius = r
+        guard let k = selected, annotations[k].tool == .rect, annotations[k].cornerRadius != r else { return }
+        if Date().timeIntervalSince(lastScrollEdit) > 0.5 { saveUndo() }
+        lastScrollEdit = Date()
+        annotations[k].cornerRadius = r
+        needsDisplay = true
+    }
+
     private func pickMosaicMode(_ m: MosaicMode) {
         mosaicMode = m
         if let k = selected, annotations[k].tool == .mosaic, annotations[k].mosaicMode != m { selected = nil }
@@ -1218,11 +1297,38 @@ final class OverlayView: NSView, NSTextViewDelegate {
         let hs = grabPoints(a)
         ctx.saveGState()
         ctx.setAlpha(marksFaded ? 0.35 : 1)
+        // Subtle translucent stroke-width band for selected non-solid annotations so the true border width is always visible while editing.
+        if a.tool.hasLineStyle, a.lineStyle != .solid, let p0 = a.points.first {
+            let p1 = a.points.last ?? p0
+            ctx.saveGState()
+            ctx.setStrokeColor(a.color.withAlphaComponent(0.14).cgColor)
+            ctx.setLineWidth(a.width)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            switch a.tool {
+            case .rect:
+                let r = CGRect(p0, p1), cr = a.effectiveCornerRadius
+                if cr > 0.5 { ctx.addPath(CGPath(roundedRect: r, cornerWidth: cr, cornerHeight: cr, transform: nil)); ctx.strokePath() }
+                else { ctx.stroke(r) }
+            case .ellipse:
+                ctx.strokeEllipse(in: CGRect(p0, p1))
+            case .line:
+                ctx.strokeLineSegments(between: [p0, p1])
+            case .arrow:
+                if let (shaftEnd, _) = Annotation.arrowHead(from: p0, to: p1, width: a.width) {
+                    ctx.strokeLineSegments(between: [p0, shaftEnd])
+                }
+            case .pen:
+                ctx.addPath(Annotation.smoothPath(a.points)); ctx.strokePath()
+            default: break
+            }
+            ctx.restoreGState()
+        }
         if hs.isEmpty || a.tool == .rect || a.tool == .ellipse || a.tool == .text || a.tool == .number || a.isStrokeLike {
             ctx.setStrokeColor(Palette.accent.withAlphaComponent(0.9).cgColor)
             ctx.setLineWidth(1)
             ctx.setLineDash(phase: 0, lengths: [4, 3])
-            let pad: CGFloat = a.tool == .rect || a.tool == .ellipse ? a.width / 2 + 3 : Annotation.textPad
+            let pad: CGFloat = a.tool == .rect || a.tool == .ellipse ? a.boxPad : Annotation.textPad
             ctx.stroke(a.bounds.insetBy(dx: -pad, dy: -pad))
             ctx.setLineDash(phase: 0, lengths: [])
         }
@@ -1235,6 +1341,38 @@ final class OverlayView: NSView, NSTextViewDelegate {
             ctx.setStrokeColor(Palette.accent.cgColor)
             ctx.setLineWidth(1.5)
             ctx.strokeEllipse(in: r.insetBy(dx: 0.75, dy: 0.75))
+        }
+        // Inner top-right concentric corner-radius handle (R_handle = cr - width/2 - gap)
+        if let ch = a.concentricHandle {
+            let arc = CGMutablePath()
+            if ch.radius > 10 {
+                // True concentric circular arc sharing the exact center of the rectangle's corner
+                let halfSweep = min(.pi / 4, 8.0 / ch.radius)
+                arc.addArc(center: ch.center, radius: ch.radius,
+                           startAngle: -.pi / 4 - halfSweep, endAngle: -.pi / 4 + halfSweep, clockwise: false)
+            } else {
+                // Corner bracket anchored at constant gap inside the inner border; subtle 2.2pt curve at 0,
+                // growing concentrically to match ch.radius up to 10pt
+                let x1 = snap(ch.corner.x), y0 = snap(ch.corner.y)
+                let arm: CGFloat = 11
+                let cr = max(2.2, ch.radius)
+                arc.move(to: CGPoint(x: x1 - arm, y: y0))
+                arc.addArc(tangent1End: CGPoint(x: x1, y: y0), tangent2End: CGPoint(x: x1, y: y0 + arm), radius: cr)
+                arc.addLine(to: CGPoint(x: x1, y: y0 + arm))
+            }
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            // White halo + drop shadow so the handle stands out crisply on any light or dark background
+            ctx.setShadow(offset: .zero, blur: 2.5, color: NSColor.black.withAlphaComponent(0.45).cgColor)
+            ctx.setStrokeColor(NSColor.white.cgColor)
+            ctx.setLineWidth(4.5)
+            ctx.addPath(arc)
+            ctx.strokePath()
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            ctx.setStrokeColor(Palette.accent.cgColor)
+            ctx.setLineWidth(2.2)
+            ctx.addPath(arc)
+            ctx.strokePath()
         }
         ctx.restoreGState()
     }
