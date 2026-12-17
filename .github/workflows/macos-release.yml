@@ -40,10 +40,17 @@ jobs:
         run: ./build.sh --zip
 
       # Finder arranges the disk image's window; should it fail, the release goes out with the zip alone
-      - name: Disk image
+      - name: Disk images
         working-directory: macos
         continue-on-error: true
-        run: dmg/make-dmg.sh build/Fastsnip.app "build/Fastsnip_${VERSION}_mac.dmg"
+        run: |
+          dmg/make-dmg.sh build/Fastsnip.app "build/Fastsnip_${VERSION}_mac.dmg"
+          for a in arm64 x86_64; do
+            d="build/dmg-$a"; rm -rf "$d"; mkdir -p "$d"
+            ditto -x -k "build/Fastsnip_${VERSION}_mac_${a}.zip" "$d"
+            dmg/make-dmg.sh "$d/Fastsnip.app" "build/Fastsnip_${VERSION}_mac_${a}.dmg"
+            rm -rf "$d"
+          done
 
       - name: Release
         env:
@@ -59,8 +66,9 @@ jobs:
             "macos/build/Fastsnip_${VERSION}_mac_x86_64.zip"
             "macos/build/sniplite_${VERSION}_macos.zip"
           )
-          dmg="macos/build/Fastsnip_${VERSION}_mac.dmg"
-          if [ -f "$dmg" ]; then files+=("$dmg"); else echo "::warning::no disk image, the release has the zips alone"; fi
+          for dmg in "macos/build/Fastsnip_${VERSION}_mac.dmg" "macos/build/Fastsnip_${VERSION}_mac_arm64.dmg" "macos/build/Fastsnip_${VERSION}_mac_x86_64.dmg"; do
+            if [ -f "$dmg" ]; then files+=("$dmg"); else echo "::warning::missing $dmg"; fi
+          done
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --title "Fastsnip for Mac ${VERSION}" --notes-file notes.md $pre
           # releases tagged close together can finish out of order, and GitHub takes the one
