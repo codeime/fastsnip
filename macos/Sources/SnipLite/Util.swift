@@ -70,6 +70,7 @@ enum TextInput {
         tv.isAutomaticLinkDetectionEnabled = false
         tv.inlinePredictionType = .no
         tv.smartInsertDeleteEnabled = false
+        tv.allowsCharacterPickerTouchBarItem = false
         if #available(macOS 15.0, *) { tv.writingToolsBehavior = .none }
     }
 }

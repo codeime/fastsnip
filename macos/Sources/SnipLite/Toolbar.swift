@@ -246,6 +246,10 @@ final class ToolButton: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { hover = false }
+    }
     override func mouseEntered(with event: NSEvent) { hover = !inert }
     override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseDown(with event: NSEvent) { enclosingToolbar?.tipPressed() }
@@ -829,6 +833,66 @@ final class Toolbar: NSView {
         pick(c, live: true)
     }
 
+    /// Shared toolbar reused across captures: avoids rebuilding ~35 AppKit/CoreUI views on every
+    /// capture (faster edit entry + lower `Malloc Small` heap fragmentation). Rebuilt automatically
+    /// if the app language or toolbar button visibility settings change.
+    private struct CacheKey: Equatable {
+        let lang: String
+        let longButton: Bool
+        let ocrEnabled: Bool
+    }
+    private static var cached: Toolbar?
+    private static var cachedKey: CacheKey?
+
+    static func acquire() -> Toolbar {
+        let key = CacheKey(lang: Prefs.shared.language, longButton: Prefs.shared.longButton, ocrEnabled: Prefs.shared.ocrEnabled)
+        if let tb = cached, cachedKey == key {
+            tb.resetForCapture()
+            return tb
+        }
+        let tb = Toolbar()
+        cached = tb
+        cachedKey = key
+        return tb
+    }
+
+    private func resetForCapture() {
+        onTool = nil; onCommand = nil; onColor = nil; onWidth = nil; onOpacity = nil
+        onMosaicMode = nil; onLineStyle = nil; onCornerRadius = nil; onMosaicSolid = nil; onResize = nil
+        removeFromSuperview()
+        isHidden = true
+        undimmed = .null
+        backdrop = nil
+        select(nil)
+        setPaletteAbove(false)
+        setColor(Prefs.shared.color)
+        setOpacity(1)
+        setWidth(Prefs.shared.width(for: .rect))
+        setLineStyle(.solid, notify: false)
+        setMosaicMode(Prefs.shared.mosaicMode, notify: false)
+        setMosaicSolid(Prefs.shared.mosaicSolid, notify: false)
+        setCornerRadius(Prefs.shared.rectRadius, notify: false)
+        setEnabled(.undo, false)
+        setEnabled(.redo, false)
+        setEnabled(.long, true)
+        tipTarget = nil
+        tipQuiet = nil
+        shownTip = ""
+        tipView.removeFromSuperview()
+        applyAppearance()
+    }
+
+    /// Releases the blurred backdrop, layer contents, and closures when a capture finishes.
+    func teardown() {
+        onTool = nil; onCommand = nil; onColor = nil; onWidth = nil; onOpacity = nil
+        onMosaicMode = nil; onLineStyle = nil; onCornerRadius = nil; onMosaicSolid = nil; onResize = nil
+        backdrop = nil
+        undimmed = .null
+        for g in glasses { g.layer?.contents = nil }
+        tipView.removeFromSuperview()
+        removeFromSuperview()
+    }
+
     /// The capture is over: the color picker goes with it (it does not keep its target alive).
     static func closeFloating() {
         guard NSColorPanel.sharedColorPanelExists else { return }
@@ -1267,6 +1331,10 @@ final class LineStyleButton: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { hover = false }
+    }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseDown(with event: NSEvent) { enclosingToolbar?.tipPressed() }
@@ -1405,6 +1473,10 @@ final class RadiusButton: NSView {
     override func accessibilityValue() -> Any? { "\(Int(value.rounded()))" }
     override func accessibilityPerformPress() -> Bool { onClick?(); return true }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { hover = false }
+    }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseDown(with event: NSEvent) {}

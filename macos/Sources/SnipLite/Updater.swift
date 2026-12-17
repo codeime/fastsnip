@@ -164,7 +164,8 @@ final class Updater {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Fastsnip", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        let session = Self.ephemeralSession()
+        session.dataTask(with: req) { data, response, error in
             let result: Result<Release, Error> = Result {
                 if let error { throw error }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -196,6 +197,15 @@ final class Updater {
                 }
             }
         }.resume()
+        session.finishTasksAndInvalidate()
+    }
+
+    private static func ephemeralSession() -> URLSession {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.urlCache = nil
+        cfg.httpCookieStorage = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
     }
 
     // MARK: updating
@@ -218,7 +228,8 @@ final class Updater {
         state = .downloading(0)
         round += 1
         let mine = round
-        let task = URLSession.shared.downloadTask(with: r.zip) { file, response, error in
+        let session = Self.ephemeralSession()
+        let task = session.downloadTask(with: r.zip) { file, response, error in
             // the file is gone when this returns: move it first
             var kept: URL?
             if let file, (response as? HTTPURLResponse)?.statusCode == 200 {
@@ -243,6 +254,7 @@ final class Updater {
         }
         download = task
         task.resume()
+        session.finishTasksAndInvalidate()
     }
 
     private func unpackAndSwap(_ zip: URL, release r: Release, replacing app: URL) {

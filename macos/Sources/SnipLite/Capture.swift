@@ -3,50 +3,33 @@ import CoreVideo
 import os
 import ScreenCaptureKit
 
-/// Fast O(1) pixel color reader backed by a cached copy of a CGImage's raw data provider bytes.
+/// Fast, zero-copy pixel color reader using a single reused 1×1 CGContext (4 bytes of RAM instead of copying the full IOSurface).
 final class PixelSampler {
-    private let data: CFData
-    private let bytesPerRow: Int
-    private let bytesPerPixel: Int
-    private let width: Int
-    private let height: Int
-    private let isBGRA: Bool
-    private let alphaFirst: Bool
-    private let premultiplied: Bool
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let image: CGImage
+    private let px: UnsafeMutablePointer<UInt8>
+    private let ctx: CGContext
 
     init?(_ image: CGImage) {
-        guard image.bitsPerComponent == 8,
-              image.bitsPerPixel == 32,
-              let provider = image.dataProvider,
-              let data = provider.data else { return nil }
-        let info = image.bitmapInfo
-        let alpha = image.alphaInfo
-        guard alpha == .premultipliedFirst || alpha == .noneSkipFirst ||
-              alpha == .premultipliedLast || alpha == .noneSkipLast else { return nil }
-        self.data = data
-        self.bytesPerRow = image.bytesPerRow
-        self.bytesPerPixel = 4
-        self.width = image.width
-        self.height = image.height
-        let little = info.contains(.byteOrder32Little)
-        self.alphaFirst = (alpha == .premultipliedFirst || alpha == .noneSkipFirst)
-        self.isBGRA = little && alphaFirst
-        self.premultiplied = (alpha == .premultipliedFirst || alpha == .premultipliedLast)
+        let px = UnsafeMutablePointer<UInt8>.allocate(capacity: 4)
+        px.initialize(repeating: 0, count: 4)
+        guard let ctx = CGContext(data: px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            px.deallocate()
+            return nil
+        }
+        self.image = image
+        self.px = px
+        self.ctx = ctx
     }
 
+    deinit { px.deallocate() }
+
     func color(atPixel x: Int, _ y: Int) -> NSColor? {
-        guard x >= 0, y >= 0, x < width, y < height else { return nil }
-        let offset = y * bytesPerRow + x * bytesPerPixel
-        guard offset + 3 < CFDataGetLength(data), let ptr = CFDataGetBytePtr(data) else { return nil }
-        let r, g, b: UInt8
-        if isBGRA {
-            b = ptr[offset]; g = ptr[offset + 1]; r = ptr[offset + 2]
-        } else if alphaFirst {
-            r = ptr[offset + 1]; g = ptr[offset + 2]; b = ptr[offset + 3]
-        } else {
-            r = ptr[offset]; g = ptr[offset + 1]; b = ptr[offset + 2]
-        }
-        return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+        guard x >= 0, y >= 0, x < image.width, y < image.height,
+              let one = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
+        ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return NSColor(srgbRed: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
     }
 }
 
@@ -56,19 +39,22 @@ struct DisplayShot {
     let image: CGImage      // full display, in pixels, top-left origin
     let scale: CGFloat      // pixels per point
     let windows: [SnapWindow]  // on-screen windows front to back, in this screen's flipped view coordinates
-    private let sampler: PixelSampler?
+    private var sampler: PixelSampler?
 
     init(screen: NSScreen, image: CGImage, scale: CGFloat, windows: [SnapWindow]) {
         self.screen = screen
         self.image = image
         self.scale = scale
         self.windows = windows
-        self.sampler = PixelSampler(image)
+        self.sampler = nil
     }
 
-    func pixelColor(atPixel x: Int, _ y: Int) -> NSColor? {
-        sampler?.color(atPixel: x, y) ?? image.color(atPixel: x, y)
+    mutating func pixelColor(atPixel x: Int, _ y: Int) -> NSColor? {
+        if sampler == nil { sampler = PixelSampler(image) }
+        return sampler?.color(atPixel: x, y) ?? image.color(atPixel: x, y)
     }
+
+    mutating func releaseSampler() { sampler = nil }
 
     /// This screen's flipped view coordinates <-> CG global coordinates (top-left of the primary display).
     var globalOffset: CGPoint {

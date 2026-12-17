@@ -195,4 +195,41 @@ struct AuditRegressionTests {
         r.adjustCornerRadius(from: orig, start: start, to: CGPoint(x: start.x - 40, y: start.y + 40))
         #expect(r.cornerRadius == Annotation.maxCornerRadius)
     }
+
+    @Test func frostedBlurProducesQuarterScaleImageWithoutCoreImage() {
+        let w = 160, h = 120
+        var px = [UInt32](repeating: 0xFF33_6699, count: w * h)
+        let data = Data(bytes: &px, count: px.count * 4)
+        let img = CGImage(
+            width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: CGDataProvider(data: data as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
+        let blurred = OverlayView.frosted(img)
+        #expect(blurred != nil)
+        #expect(blurred?.width == 40 && blurred?.height == 30)
+    }
+
+    @MainActor @Test func toolbarReuseInvalidatesOnSettingsAndClearsCallbacks() {
+        let origOCR = Prefs.shared.ocrEnabled
+        defer { Prefs.shared.ocrEnabled = origOCR }
+
+        let tb1 = Toolbar.acquire()
+        var called = false
+        tb1.onTool = { _ in called = true }
+        tb1.select(.rect)
+        #expect(called)
+
+        called = false
+        let tb2 = Toolbar.acquire()
+        #expect(tb1 === tb2)
+        #expect(tb2.onTool == nil)
+        #expect(tb2.tool == nil)
+        #expect(!called)
+
+        Prefs.shared.ocrEnabled = !origOCR
+        let tb3 = Toolbar.acquire()
+        #expect(tb3 !== tb2)
+    }
 }

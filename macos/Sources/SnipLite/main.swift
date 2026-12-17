@@ -14,6 +14,18 @@ MainActor.assumeIsolated {
     }
 }
 
+// Prevent macOS from spawning the AutoFill XPC helper (~12 MB) for capture text boxes and OCR panels.
+// Set both in the app domain (read by CFPreferencesCopyAppValue) and registration domain.
+for key in ["NSAutoFillHeuristicControllerEnabled", "NSAutoFillHeuristicsEnabled", "NSAutomaticTextCompletionEnabled"] {
+    UserDefaults.standard.set(false, forKey: key)
+}
+UserDefaults.standard.register(defaults: [
+    "NSAutoFillHeuristicControllerEnabled": false,
+    "NSAutoFillHeuristicsEnabled": false,
+    "NSAutomaticTextCompletionEnabled": false,
+])
+URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, directory: nil)
+
 // Fastsnip lives in the menu bar: no Dock icon (LSUIElement in Info.plist, and here for `swift run`).
 let app = NSApplication.shared
 let delegate = AppDelegate()

@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 
 /// One capture: an overlay window on every screen, from the hotkey until copy / save / pin / cancel.
@@ -127,9 +128,10 @@ final class CaptureSession {
 
     func finish() {
         Toolbar.closeFloating()                            // the color picker
-        for w in windows { w.overlay.goIdle(); w.orderOut(nil); w.close() }
+        for w in windows { w.teardown(); w.orderOut(nil); w.close() }
         windows.removeAll()
         if CaptureSession.current === self { CaptureSession.current = nil }
+        CATransaction.flush()
         CaptureSession.releaseMemory()
     }
 
@@ -137,9 +139,12 @@ final class CaptureSession {
     /// Activity Monitor counts that against Fastsnip. Info.plist turns the large-block cache off
     /// (LSEnvironment MallocLargeCache=0); this also hands back what other caches keep.
     static func releaseMemory() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            autoreleasepool { }
-            malloc_zone_pressure_relief(nil, 0)
+        for delay in [0.6, 3.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard CaptureSession.current == nil else { return }
+                autoreleasepool { CATransaction.flush() }
+                malloc_zone_pressure_relief(nil, 0)
+            }
         }
     }
 }
@@ -148,6 +153,7 @@ final class CaptureSession {
 /// same from a hotkey (when another app is active) as from the menu.
 final class OverlayWindow: NSPanel {
     let overlay: OverlayView
+    private weak var bgLayer: CALayer?
     /// While choosing an area: above open menus too (theirs is the pop-up menu level), so a menu
     /// open at the shortcut stays in the picture and the live one goes under the capture screen.
     static let selectLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 1)
@@ -176,6 +182,7 @@ final class OverlayWindow: NSPanel {
         bg.layer?.contents = shot.image
         bg.layer?.contentsGravity = .resize
         bg.layer?.magnificationFilter = .nearest
+        bgLayer = bg.layer
         bg.autoresizingMask = [.width, .height]
         overlay.frame = root.bounds
         overlay.autoresizingMask = [.width, .height]
@@ -187,6 +194,14 @@ final class OverlayWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    /// Releases all screen-sized images, layers, and buffers immediately on close.
+    func teardown() {
+        overlay.teardown()
+        bgLayer?.contents = nil
+        makeFirstResponder(nil)
+        contentView = nil
+    }
 }
 
 /// The drawing surface of an overlay: dimming, selection, annotations, magnifier, toolbar.
@@ -203,7 +218,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     static let edgeL = 1, edgeT = 2, edgeR = 4, edgeB = 8
 
-    let shot: DisplayShot
+    var shot: DisplayShot
     weak var session: CaptureSession?
     private var phase: Phase = .select {
         // Choosing an area, the capture screen is above open menus (they are in the picture).
@@ -269,7 +284,27 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var mosaicSolid = Prefs.shared.mosaicSolid
     private var wheel = WheelSteps()             // the wheel, or two fingers on a trackpad, in steps
     private var sizeHUDUntil = Date.distantPast  // the width preview at the mouse
-    private let toolbar = Toolbar()
+    private var _toolbar: Toolbar?
+    /// Created lazily on the screen that actually enters `.edit`, avoiding double AppKit/CoreUI
+    /// allocations on multi-display setups and zero toolbar churn when a capture is cancelled.
+    private var toolbar: Toolbar {
+        if let tb = _toolbar { return tb }
+        let tb = Toolbar.acquire()
+        tb.isHidden = true
+        addSubview(tb)
+        tb.onTool = { [weak self] t in self?.setTool(t) }
+        tb.onColor = { [weak self] c, live in self?.pickColor(c, live: live) }
+        tb.onWidth = { [weak self] w in self?.pickSize(w) }
+        tb.onOpacity = { [weak self] o in self?.pickOpacity(o) }
+        tb.onMosaicMode = { [weak self] m in self?.pickMosaicMode(m) }
+        tb.onMosaicSolid = { [weak self] on in self?.pickMosaicSolid(on) }
+        tb.onLineStyle = { [weak self] s in self?.pickLineStyle(s) }
+        tb.onCornerRadius = { [weak self] r in self?.pickCornerRadius(r) }
+        tb.onResize = { [weak self] in self?.placeToolbar() }
+        tb.onCommand = { [weak self] c in self?.command(c) }
+        _toolbar = tb
+        return tb
+    }
     private var textView: NSTextView?
     private var textOrigin: CGPoint = .zero
     private var mosaicCache: [Int: CGImage] = [:]
@@ -291,19 +326,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         self.shot = shot
         self.session = session
         super.init(frame: NSRect(origin: .zero, size: shot.screen.frame.size))
-        toolbar.isHidden = true
-        addSubview(toolbar)
         installLayers()
-        toolbar.onTool = { [weak self] t in self?.setTool(t) }
-        toolbar.onColor = { [weak self] c, live in self?.pickColor(c, live: live) }
-        toolbar.onWidth = { [weak self] w in self?.pickSize(w) }
-        toolbar.onOpacity = { [weak self] o in self?.pickOpacity(o) }
-        toolbar.onMosaicMode = { [weak self] m in self?.pickMosaicMode(m) }
-        toolbar.onMosaicSolid = { [weak self] on in self?.pickMosaicSolid(on) }
-        toolbar.onLineStyle = { [weak self] s in self?.pickLineStyle(s) }
-        toolbar.onCornerRadius = { [weak self] r in self?.pickCornerRadius(r) }
-        toolbar.onResize = { [weak self] in self?.placeToolbar() }
-        toolbar.onCommand = { [weak self] c in self?.command(c) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -366,8 +389,22 @@ final class OverlayView: NSView, NSTextViewDelegate {
     func goIdle() {
         stopHoleAnimation(); holeShown = nil
         commitText()
-        phase = .idle; chain = []; toolbar.isHidden = true
+        phase = .idle; chain = []; _toolbar?.isHidden = true
         needsDisplay = true
+    }
+
+    func teardown() {
+        goIdle()
+        selected = nil
+        _toolbar?.teardown()
+        _toolbar = nil
+        magnifier.clear()
+        shot.releaseSampler()
+        mosaicCache.removeAll()
+        annotations.removeAll()
+        undoStack.removeAll()
+        redoStack.removeAll()
+        current = nil
     }
 
     private var screenBounds: CGRect { bounds }
@@ -479,7 +516,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
         }
         let target = textView?.frame ?? selected.flatMap { $0 < annotations.count ? annotations[$0].bounds : nil }
-        let overToolbar = !toolbar.isHidden && toolbar.frame.insetBy(dx: -8, dy: -8).contains(p)
+        let overToolbar = _toolbar.map { !$0.isHidden && $0.frame.insetBy(dx: -8, dy: -8).contains(p) } ?? false
         let away = target.map { distance($0) > 24 } ?? false && !overToolbar
         guard away != marksFaded else { return }
         marksFaded = away
@@ -517,7 +554,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         case .select: return Cursors.cross
         case .idle: return .arrow
         case .edit:
-            if toolbar.frame.contains(p) && !toolbar.isHidden { return .arrow }
+            if let tb = _toolbar, !tb.isHidden, tb.frame.contains(p) { return .arrow }
             let handle = annotationHandle(at: p)
             let e = handle == nil ? edges(at: p) : 0
             if let tv = textView as? TextBox, let c = tv.corner(near: p) {
@@ -1058,7 +1095,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     private func setTool(_ t: Tool?) {
         commitText()
-        if let i = selected, annotations[i].tool != t { selected = nil }
+        if let i = selected, i >= annotations.count || annotations[i].tool != t { selected = nil }
         tool = t
         toolbar.setWidth(width)                       // this tool's own size
         toolbar.setOpacity(opacity)                   // and opacity
@@ -1096,16 +1133,18 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// The scrolling capture keeps no drawings (it is a new picture, made as the page scrolls):
     /// off while there are some, and when editing a pin, saying why.
     private func refreshLong() {
+        guard let tb = _toolbar else { return }
         var pin = false
         if case .editPin = session?.mode { pin = true }
         let on = annotations.isEmpty && !pin
-        toolbar.setEnabled(.long, on)
-        toolbar.setTip(.long, L.t(pin ? "longNoPin" : annotations.isEmpty ? "long" : "longNoDrawings"))
+        tb.setEnabled(.long, on)
+        tb.setTip(.long, L.t(pin ? "longNoPin" : annotations.isEmpty ? "long" : "longNoDrawings"))
     }
 
     private func refreshUndo() {
-        toolbar.setEnabled(.undo, !undoStack.isEmpty)
-        toolbar.setEnabled(.redo, !redoStack.isEmpty)
+        guard let tb = _toolbar else { return }
+        tb.setEnabled(.undo, !undoStack.isEmpty)
+        tb.setEnabled(.redo, !redoStack.isEmpty)
     }
 
     /// Opens straight on an area (a pin being edited): selected, with the toolbar.
@@ -1377,21 +1416,52 @@ final class OverlayView: NSView, NSTextViewDelegate {
         ctx.restoreGState()
     }
 
-    /// The capture, blurred, for the toolbar's frosted glass: made small first (a quarter of each
-    /// side), which makes it quick. Blurred enough that an icon under it (the Dock's) is a soft
-    /// shade, not a blob.
-    private static let ciContext = CIContext(options: [.cacheIntermediates: false])
-
+    /// The capture, blurred, for the toolbar's frosted glass: downscaled to 1/4 and smoothed with
+    /// two-pass Accelerate `vImageTentConvolve_ARGB8888` (~1–2 ms, zero CoreImage/Metal driver overhead).
     static func frosted(_ img: CGImage) -> CGImage? {
-        let small = CIImage(cgImage: img).transformed(by: CGAffineTransform(scaleX: 0.25, y: 0.25))
-        let soft = small.clampedToExtent().applyingGaussianBlur(sigma: 8)
-            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.15])
-            .cropped(to: small.extent)
-        return ciContext.createCGImage(soft, from: small.extent)
+        let w = max(1, img.width / 4), h = max(1, img.height / 4)
+        let rowBytes = w * 4
+        let count = rowBytes * h
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var data = Data(count: count)
+        var bufB = [UInt8](repeating: 0, count: count)
+        let drew: Bool = data.withUnsafeMutableBytes { raw in
+            guard let ptr = raw.baseAddress,
+                  let ctx = CGContext(data: ptr, width: w, height: h, bitsPerComponent: 8, bytesPerRow: rowBytes,
+                                      space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drew else { return nil }
+        // Two tent passes of width 25 give effective Gaussian sigma ≈ 7.2 (matching sigma = 8)
+        let k: UInt32 = 25
+        let ok: Bool = data.withUnsafeMutableBytes { aRaw in
+            bufB.withUnsafeMutableBytes { bRaw in
+                guard let aPtr = aRaw.baseAddress, let bPtr = bRaw.baseAddress else { return false }
+                var a = vImage_Buffer(data: aPtr, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: rowBytes)
+                var b = vImage_Buffer(data: bPtr, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: rowBytes)
+                let flags = vImage_Flags(kvImageEdgeExtend)
+                let tmpSize = max(
+                    vImageTentConvolve_ARGB8888(&a, &b, nil, 0, 0, k, k, nil, flags | vImage_Flags(kvImageGetTempBufferSize)),
+                    0
+                )
+                let tmp = tmpSize > 0 ? UnsafeMutableRawPointer.allocate(byteCount: tmpSize, alignment: 16) : nil
+                defer { tmp?.deallocate() }
+                guard vImageTentConvolve_ARGB8888(&a, &b, tmp, 0, 0, k, k, nil, flags) == kvImageNoError,
+                      vImageTentConvolve_ARGB8888(&b, &a, tmp, 0, 0, k, k, nil, flags) == kvImageNoError else { return false }
+                return true
+            }
+        }
+        guard ok else { return nil }
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+                       space: cs, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     private func placeToolbar() {
-        guard phase == .edit else { toolbar.isHidden = true; return }
+        guard phase == .edit else { _toolbar?.isHidden = true; return }
         toolbar.isHidden = false
         if toolbar.backdrop == nil { toolbar.backdrop = Self.frosted(shot.image) }
         toolbar.undimmed = selection
@@ -1681,7 +1751,11 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     private func installLayers() {
         for v in [shapes, canvas, sizeLabel, longHint, magnifier, hud] as [NSView] {
-            addSubview(v, positioned: .below, relativeTo: toolbar)
+            if let tb = _toolbar {
+                addSubview(v, positioned: .below, relativeTo: tb)
+            } else {
+                addSubview(v)
+            }
         }
         shapes.frame = bounds
         shapes.autoresizingMask = [.width, .height]
@@ -1772,7 +1846,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         if box.minY < 2 { box.origin.y = r.minY + 4; box.origin.x = r.minX + 4 }
         box.origin.x = min(box.minX, bounds.width - box.width - 2)
         // the toolbar above the selection would hide it: inside the selection's corner instead
-        if !toolbar.isHidden && toolbar.frame.insetBy(dx: -4, dy: -4).intersects(box) {
+        if let tb = _toolbar, !tb.isHidden, tb.frame.insetBy(dx: -4, dy: -4).intersects(box) {
             box.origin = CGPoint(x: r.minX + 4, y: r.minY + 4)
         }
         return CGRect(x: snap(box.minX), y: snap(box.minY), width: ceil(box.width), height: ceil(box.height))
@@ -2160,6 +2234,11 @@ final class MagnifierView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private var lastScale: CGFloat = 0
+
+    func clear() {
+        isHidden = true
+        pixels.contents = nil
+    }
 
     func update(frame f: CGRect, image: CGImage, centerPixel: (Int, Int), color: NSColor?) {
         CATransaction.begin()
