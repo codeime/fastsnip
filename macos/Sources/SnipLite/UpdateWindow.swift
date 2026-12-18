@@ -322,5 +322,6 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
         Updater.shared.onChange[ObjectIdentifier(self)] = nil
         Updater.shared.cancel()
         if UpdateWindow.shared === self { UpdateWindow.shared = nil }
+        if SettingsHelper.isChildProcess && SettingsWindow.shared == nil { NSApp.terminate(nil) }
     }
 }

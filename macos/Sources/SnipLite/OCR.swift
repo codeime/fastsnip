@@ -219,6 +219,7 @@ enum OCR {
 /// The recognized text beside where it came from, to read, edit and copy.
 final class OCRPanel: NSPanel {
     private static var open: [OCRPanel] = []
+    static var count: Int { open.count }
     private let textView = NSTextView()
     private let result: OCRText
 

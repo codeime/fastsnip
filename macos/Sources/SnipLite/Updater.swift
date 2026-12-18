@@ -40,6 +40,13 @@ final class Updater {
         case failed(String)
     }
 
+    var isIdleForRefresh: Bool {
+        switch state {
+        case .checking, .downloading, .installing, .waiting: return false
+        case .idle, .upToDate, .available, .failed: return true
+        }
+    }
+
     struct Release {
         let version: String, zip: URL, page: URL, size: Int, body: String
         /// What is new, in Fastsnip's language: one entry a line, as the release's notes list them.

@@ -1,8 +1,12 @@
 import AppKit
+import Darwin
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     fileprivate(set) var status: NSStatusItem!
     private var observers: [NSObjectProtocol] = []
+    private var distObservers: [NSObjectProtocol] = []
+    private let launchedAt = ProcessInfo.processInfo.systemUptime
+    private var relaunching = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Rename.takeOver()
@@ -36,14 +40,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 TopRowKeys.shared.update(prompt: false)
             })
         }
+        observers.append(ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMemoryWhileLocked() }
+        })
+        distObservers.append(DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshMemoryWhileLocked() }
+        })
         Capture.prewarm()
         Updater.shared.startAutomaticChecks()
+        SettingsHelper.registerMainObservers()
 
         if CommandLine.arguments.contains("--capture") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { CaptureSession.start() }
         } else {
             PermissionsWindow.showIfNeeded()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SettingsHelper.terminateChild()
     }
 
     private static var last: (HotAction, TimeInterval)?
@@ -141,12 +158,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Current process physical memory footprint in bytes (the same metric Activity Monitor shows).
+    static func physFootprintBytes() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
+        let kr = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
+    static let idleRefreshThresholdBytes: UInt64 = 30 * 1024 * 1024
+
+    @MainActor
+    static func canRefreshMemory(footprintBytes: UInt64, uptime: TimeInterval) -> Bool {
+        guard uptime >= 60,
+              footprintBytes > idleRefreshThresholdBytes,
+              CaptureSession.current == nil,
+              !ScrollCapture.isActive,
+              PinWindow.count == 0,
+              OCRPanel.count == 0,
+              SettingsWindow.shared == nil,
+              !SettingsHelper.isOpen,
+              PermissionsWindow.shared == nil,
+              UpdateWindow.shared == nil,
+              Updater.shared.isIdleForRefresh else { return false }
+        return true
+    }
+
+    /// Silently relaunches with a fresh PID via LaunchServices (`open -g`) only while the display is
+    /// asleep/locked and completely idle, clearing accumulated AppKit/TextInput frameworks and malloc
+    /// fragmentation with zero visible menu-bar flicker, zero F1 latency penalty, and a fresh MenuBarAgent
+    /// registration so the status bar icon always reappears cleanly.
+    @MainActor
+    private func refreshMemoryWhileLocked() {
+        guard !relaunching, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        let fp = Self.physFootprintBytes()
+        let uptime = ProcessInfo.processInfo.systemUptime - launchedAt
+        guard Self.canRefreshMemory(footprintBytes: fp, uptime: uptime) else { return }
+        relaunching = true
+        Log.write(String(format: "sleep/lock refresh: footprint %.1f MB -> relaunch", Double(fp) / (1024 * 1024)))
+        Log.flush()
+        Self.relaunch(background: true)
+    }
+
     /// Starts a new Fastsnip and quits this one (a new Screen Recording permission needs it). The
     /// new one opens once this one is gone: earlier, `open` would only bring this one forward.
-    static func relaunch() {
+    static func relaunch(background: Bool = false) {
+        let flag = background ? "-g " : ""
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ \"$n\" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \"$0\"",
+        p.arguments = ["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ \"$n\" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \(flag)\"$0\"",
                        Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
         try? p.run()
         NSApp.terminate(nil)

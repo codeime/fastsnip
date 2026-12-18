@@ -211,25 +211,27 @@ struct AuditRegressionTests {
         #expect(blurred?.width == 40 && blurred?.height == 30)
     }
 
-    @MainActor @Test func toolbarReuseInvalidatesOnSettingsAndClearsCallbacks() {
-        let origOCR = Prefs.shared.ocrEnabled
-        defer { Prefs.shared.ocrEnabled = origOCR }
-
-        let tb1 = Toolbar.acquire()
+    @MainActor @Test func toolbarTeardownClearsCallbacksAndBackdrop() {
+        let tb = Toolbar()
         var called = false
-        tb1.onTool = { _ in called = true }
-        tb1.select(.rect)
+        tb.onTool = { _ in called = true }
+        tb.select(.rect)
         #expect(called)
 
         called = false
-        let tb2 = Toolbar.acquire()
-        #expect(tb1 === tb2)
-        #expect(tb2.onTool == nil)
-        #expect(tb2.tool == nil)
+        tb.teardown()
+        #expect(tb.onTool == nil)
+        #expect(tb.backdrop == nil)
+        tb.select(nil)
         #expect(!called)
+    }
 
-        Prefs.shared.ocrEnabled = !origOCR
-        let tb3 = Toolbar.acquire()
-        #expect(tb3 !== tb2)
+    @MainActor @Test func sleepRefreshGuardsRespectThresholdAndUptime() {
+        #expect(AppDelegate.physFootprintBytes() > 0)
+        #expect(!AppDelegate.canRefreshMemory(footprintBytes: 40 * 1024 * 1024, uptime: 10))
+        #expect(!AppDelegate.canRefreshMemory(footprintBytes: 20 * 1024 * 1024, uptime: 120))
+        #expect(AppDelegate.canRefreshMemory(footprintBytes: 35 * 1024 * 1024, uptime: 120))
+        #expect(!SettingsHelper.isChildProcess)
+        #expect(!SettingsHelper.isOpen)
     }
 }

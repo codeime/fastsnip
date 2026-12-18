@@ -26,6 +26,14 @@ UserDefaults.standard.register(defaults: [
 ])
 URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, directory: nil)
 
+// Settings runs in a short-lived subprocess so macOS 27's SwiftUI/CoreSVG toolbar frameworks
+// and ~20 MB of malloc fragmentation are 100% returned to the OS as soon as Settings closes.
+if let idx = CommandLine.arguments.firstIndex(of: "--settings") {
+    let tab = idx + 1 < CommandLine.arguments.count ? Int(CommandLine.arguments[idx + 1]) : nil
+    MainActor.assumeIsolated { SettingsHelper.runChild(tab: tab) }
+    exit(0)
+}
+
 // Fastsnip lives in the menu bar: no Dock icon (LSUIElement in Info.plist, and here for `swift run`).
 let app = NSApplication.shared
 let delegate = AppDelegate()

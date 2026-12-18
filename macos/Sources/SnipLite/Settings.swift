@@ -8,9 +8,13 @@ final class Prefs {
 
     private init() {
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: d, queue: nil) { [weak self] _ in
-            self?.lineStyles.removeAll()
-            self?.hotkeys.removeAll()
+            self?.invalidateCaches()
         }
+    }
+
+    func invalidateCaches() {
+        lineStyles.removeAll()
+        hotkeys.removeAll()
     }
 
     var language: String {
@@ -416,13 +420,13 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
 
     @objc private func start() {
         recording = true
-        HotKeyCenter.shared.unregisterAll()   // so the old shortcut can be pressed again
+        SettingsHelper.pauseHotkeys()   // so the old shortcut can be pressed again
         window?.makeFirstResponder(self)
     }
 
     override var acceptsFirstResponder: Bool { true }
     override func resignFirstResponder() -> Bool {
-        if recording { recording = false; HotKeyCenter.shared.registerAll() }
+        if recording { recording = false; _ = SettingsHelper.reloadHotkeys() }
         return super.resignFirstResponder()
     }
 
@@ -450,6 +454,139 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
     }
 }
 
+/// Hosts SettingsWindow in a short-lived `--settings` subprocess so macOS 27's SwiftUI / CoreSVG
+/// toolbar frameworks and ~20 MB of malloc fragmentation are 100% returned to the OS on close.
+@MainActor
+enum SettingsHelper {
+    static let isChildProcess = CommandLine.arguments.contains("--settings")
+
+    private static let prefix = "io.github.codeime.fastsnip.settings."
+    static let focusNote = NSNotification.Name(prefix + "focus")
+    static let hotkeysPauseNote = NSNotification.Name(prefix + "hotkeysPause")
+    static let hotkeysReloadNote = NSNotification.Name(prefix + "hotkeysReload")
+    static let themeApplyNote = NSNotification.Name(prefix + "themeApply")
+    static let pinsApplyLevelNote = NSNotification.Name(prefix + "pinsApplyLevel")
+    static let permissionsShowNote = NSNotification.Name(prefix + "permissionsShow")
+
+    private static var child: Process?
+    private static var mainObservers: [NSObjectProtocol] = []
+    private static var childObserver: NSObjectProtocol?
+    private static var parentWatch: Timer?
+
+    static var isOpen: Bool { child?.isRunning == true }
+
+    private static func post(_ name: NSNotification.Name, object: String? = nil) {
+        DistributedNotificationCenter.default().postNotificationName(name, object: object, userInfo: nil, deliverImmediately: true)
+    }
+
+    static func pauseHotkeys() {
+        if isChildProcess { post(hotkeysPauseNote) } else { HotKeyCenter.shared.unregisterAll() }
+    }
+
+    @discardableResult
+    static func reloadHotkeys() -> [HotAction] {
+        if isChildProcess {
+            post(hotkeysReloadNote)
+            return []
+        }
+        return HotKeyCenter.shared.registerAll()
+    }
+
+    static func syncPins() {
+        if isChildProcess { post(pinsApplyLevelNote) } else { PinWindow.applyLevelToAll() }
+    }
+
+    static func syncTheme() {
+        Prefs.shared.applyTheme()
+        if isChildProcess { post(themeApplyNote) }
+    }
+
+    static func openPermissions() {
+        if isChildProcess { post(permissionsShowNote) } else { PermissionsWindow.show() }
+    }
+
+    static func registerMainObservers() {
+        guard mainObservers.isEmpty else { return }
+        let dc = DistributedNotificationCenter.default()
+        mainObservers.append(dc.addObserver(forName: hotkeysPauseNote, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { HotKeyCenter.shared.unregisterAll() }
+        })
+        mainObservers.append(dc.addObserver(forName: hotkeysReloadNote, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                Prefs.shared.invalidateCaches()
+                HotKeyCenter.shared.registerAll()
+                TopRowKeys.shared.update(prompt: false)
+            }
+        })
+        mainObservers.append(dc.addObserver(forName: themeApplyNote, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Prefs.shared.applyTheme() }
+        })
+        mainObservers.append(dc.addObserver(forName: pinsApplyLevelNote, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PinWindow.applyLevelToAll() }
+        })
+        mainObservers.append(dc.addObserver(forName: permissionsShowNote, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PermissionsWindow.show() }
+        })
+    }
+
+    static func launch(tab: Int?) {
+        if let p = child, p.isRunning {
+            post(focusNote, object: tab.map(String.init))
+            return
+        }
+        guard let exe = Bundle.main.executableURL else {
+            SettingsWindow.showInProcess(tab: tab)
+            return
+        }
+        let p = Process()
+        p.executableURL = exe
+        p.arguments = ["--settings"] + (tab.map { [String($0)] } ?? [])
+        p.terminationHandler = { _ in
+            DispatchQueue.main.async {
+                if child === p { child = nil }
+                Prefs.shared.invalidateCaches()
+                HotKeyCenter.shared.registerAll()
+                Prefs.shared.applyTheme()
+                PinWindow.applyLevelToAll()
+            }
+        }
+        do {
+            try p.run()
+            child = p
+        } catch {
+            Log.write("settings subprocess failed: \(error)")
+            SettingsWindow.showInProcess(tab: tab)
+        }
+    }
+
+    static func terminateChild() {
+        guard let p = child, p.isRunning else { return }
+        p.terminate()
+        child = nil
+    }
+
+    static func runChild(tab: Int?) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        Prefs.shared.applyTheme()
+        let parentPID = getppid()
+        parentWatch = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            if parentPID <= 1 || (kill(parentPID, 0) != 0 && errno == ESRCH) { NSApp.terminate(nil) }
+        }
+        Updater.shared.onChange[ObjectIdentifier(SettingsHelper.self)] = { _ in
+            if SettingsWindow.shared == nil && UpdateWindow.shared == nil && Updater.shared.isIdleForRefresh {
+                NSApp.terminate(nil)
+            }
+        }
+        childObserver = DistributedNotificationCenter.default().addObserver(forName: focusNote, object: nil, queue: .main) { n in
+            let nextTab = (n.object as? String).flatMap(Int.init)
+            MainActor.assumeIsolated { SettingsWindow.showInProcess(tab: nextTab) }
+        }
+        SettingsWindow.showInProcess(tab: tab)
+        app.run()
+    }
+}
+
 /// Settings, in the style of System Settings: grouped cards, a switch at the end of each row.
 final class SettingsWindow: NSWindowController, NSWindowDelegate {
     static var shared: SettingsWindow?
@@ -457,6 +594,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     /// `tab`: the page to open on.
     static let captureTab = 2, updatesTab = 5, aboutTab = 6
     static func show(tab: Int? = nil) {
+        if !SettingsHelper.isChildProcess && Bundle.main.bundleURL.pathExtension == "app" {
+            SettingsHelper.launch(tab: tab)
+            return
+        }
+        showInProcess(tab: tab)
+    }
+
+    static func showInProcess(tab: Int? = nil) {
         if shared == nil { shared = SettingsWindow() }
         if let tab { shared?.tabsController?.selectedTabViewItemIndex = tab }
         NSApp.activate(ignoringOtherApps: true)
@@ -640,14 +785,14 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 // one of Fastsnip's own already, its feature on or off: said which, the old one kept
                 if let k, let other = HotAction.using(k, but: a) {
                     f?.hotkey = Prefs.shared.hotkey(a)
-                    HotKeyCenter.shared.registerAll()
+                    _ = SettingsHelper.reloadHotkeys()
                     NSSound.beep()
                     self?.say(String(format: L.t("hkTaken"), k.display, other.title), in: self?.keyNote, error: true)
                     return
                 }
                 Prefs.shared.setHotkey(a, k)
                 self?.showKeys()
-                let failed = HotKeyCenter.shared.registerAll()
+                let failed = SettingsHelper.reloadHotkeys()
                 self?.say(failed.contains(a) ? L.t("hkConflict") : L.t("hkFoot"), in: self?.keyNote, error: failed.contains(a))
             }
             let r = row(keyIcons[a], a.title, nil, f)
@@ -1022,7 +1167,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleOCR(_ b: NSSwitch) {
         Prefs.shared.ocrEnabled = b.state == .on
-        HotKeyCenter.shared.registerAll()
+        _ = SettingsHelper.reloadHotkeys()
         quickChanged()
     }
 
@@ -1030,7 +1175,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func togglePinTop(_ b: NSSwitch) {
         Prefs.shared.pinOnTop = b.state == .on
-        PinWindow.applyLevelToAll()
+        SettingsHelper.syncPins()
     }
 
     @objc private func pickLang(_ p: NSPopUpButton) {
@@ -1038,7 +1183,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         say(L.t("langRestart"), in: generalNote)
     }
 
-    @objc private func openPermissions() { PermissionsWindow.show() }
+    @objc private func openPermissions() { SettingsHelper.openPermissions() }
 
     private let folderButton = NSButton(title: "", target: nil, action: nil)
 
@@ -1065,7 +1210,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleQuick(_ b: NSSwitch) {
         Prefs.shared.quickEnabled = b.state == .on
-        HotKeyCenter.shared.registerAll()
+        _ = SettingsHelper.reloadHotkeys()
         quickChanged()
     }
 
@@ -1122,6 +1267,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func pickTheme(_ p: NSPopUpButton) {
         Prefs.shared.theme = p.selectedItem?.representedObject as? String ?? "system"
+        SettingsHelper.syncTheme()
     }
 
     func windowDidBecomeKey(_ notification: Notification) { refreshPermissions() }
@@ -1139,6 +1285,10 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
         DispatchQueue.main.async {
             self.window?.contentViewController = nil
             if SettingsWindow.shared === self { SettingsWindow.shared = nil }
+            if SettingsHelper.isChildProcess && UpdateWindow.shared == nil && Updater.shared.isIdleForRefresh {
+                NSApp.terminate(nil)
+                return
+            }
             CaptureSession.releaseMemory()
         }
     }

@@ -289,7 +289,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// allocations on multi-display setups and zero toolbar churn when a capture is cancelled.
     private var toolbar: Toolbar {
         if let tb = _toolbar { return tb }
-        let tb = Toolbar.acquire()
+        let tb = Toolbar()
         tb.isHidden = true
         addSubview(tb)
         tb.onTool = { [weak self] t in self?.setTool(t) }
