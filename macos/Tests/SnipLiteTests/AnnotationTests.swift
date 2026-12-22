@@ -51,20 +51,20 @@ struct AnnotationTests {
     @Test func textAndNumber() {
         let t = Annotation(tool: .text, color: red, width: 4, points: [CGPoint(x: 10, y: 10)], text: "Hello")
         #expect(t.hit(CGPoint(x: 20, y: 18)))
-        #expect(t.textHandles.count == 4 && t.handlePoints.isEmpty)
+        #expect(t.scaleHandles.count == 4 && t.handlePoints.isEmpty)
         let n = Annotation(tool: .number, color: red, width: 4, points: [CGPoint(x: 50, y: 50)], number: 1)
         #expect(n.hit(CGPoint(x: 55, y: 52)))
     }
 
     @Test func textScalesFromACorner() {
         let orig = Annotation(tool: .text, color: red, width: 4, points: [CGPoint(x: 100, y: 100)], text: "Hello")
-        let hs = orig.textHandles
+        let hs = orig.scaleHandles
         var a = orig
         // drag the bottom right corner down to double the height: the top left corner stays
         let target = CGPoint(x: hs[2].x + 50, y: hs[0].y + (hs[2].y - hs[0].y - 2 * Annotation.textPad) * 2 + 2 * Annotation.textPad)
         a.scaleText(corner: 2, to: target, from: orig)
         #expect(a.fontSize > orig.fontSize * 1.8)
-        #expect(abs(a.textHandles[0].x - hs[0].x) < 0.5 && abs(a.textHandles[0].y - hs[0].y) < 0.5)
+        #expect(abs(a.scaleHandles[0].x - hs[0].x) < 0.5 && abs(a.scaleHandles[0].y - hs[0].y) < 0.5)
         // the top left corner, dragged far: capped at the largest text size
         var b = orig
         b.scaleText(corner: 0, to: CGPoint(x: -5000, y: -5000), from: orig)
@@ -125,14 +125,14 @@ struct StrokeTests {
     @Test func scaleFromCorner() {
         let orig = Annotation(tool: .pen, color: Palette.colors[0], width: 2,
                               points: [CGPoint(x: 100, y: 100), CGPoint(x: 150, y: 120), CGPoint(x: 200, y: 160)])
-        let hs = orig.strokeHandles
+        let hs = orig.scaleHandles
         #expect(hs.count == 4)
         var a = orig
         // the bottom right corner moved by the stroke's own size (100 x 60): the stroke doubles,
         // the top left corner stays
         let target = CGPoint(x: hs[2].x + 100, y: hs[2].y + 60)
         a.scaleStroke(corner: 2, to: target, from: orig)
-        #expect(abs(a.strokeHandles[0].x - hs[0].x) < 1.5 && abs(a.strokeHandles[0].y - hs[0].y) < 1.5)
+        #expect(abs(a.scaleHandles[0].x - hs[0].x) < 1.5 && abs(a.scaleHandles[0].y - hs[0].y) < 1.5)
         #expect(abs((a.points[2].x - a.points[0].x) - 200) < 0.5)
         #expect(a.width == orig.width)
     }
@@ -142,11 +142,11 @@ struct StrokeTests {
 struct NumberTests {
     @Test func scaleFromCorner() {
         let orig = Annotation(tool: .number, color: Palette.colors[0], width: 3, points: [CGPoint(x: 100, y: 100)], number: 1)
-        let hs = orig.numberHandles
+        let hs = orig.scaleHandles
         var a = orig
         a.scaleNumber(corner: 2, to: CGPoint(x: hs[2].x + 20, y: hs[2].y + 20), from: orig)
         #expect(a.width > orig.width)
-        #expect(abs(a.numberHandles[0].x - hs[0].x) < 0.5 && abs(a.numberHandles[0].y - hs[0].y) < 0.5)
+        #expect(abs(a.scaleHandles[0].x - hs[0].x) < 0.5 && abs(a.scaleHandles[0].y - hs[0].y) < 0.5)
     }
 }
 
@@ -370,6 +370,20 @@ struct NumberTests {
         f.cancelButton.sendAction(f.cancelButton.action, to: f.cancelButton.target)
         #expect(f.hotkey == .f(2) && said == 0)
         #expect(f.cancelButton.isHidden && w.firstResponder !== f && HotKeyField.active == nil)
+        HotKeyCenter.shared.unregisterAll()
+    }
+
+    /// ⌘Tab while it records: the keys pressed in the other app are not for it.
+    @Test func leavingTheWindowEndsRecording() {
+        let (w, f) = field()
+        var said = 0
+        f.onChange = { _ in said += 1 }
+        f.sendAction(f.action, to: f.target)                   // records
+        #expect(HotKeyField.active === f)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: w)
+        #expect(HotKeyField.active == nil && f.cancelButton.isHidden)
+        f.takeFKey(0x61, mods: 0)
+        #expect(f.hotkey == .f(2) && said == 0)
         HotKeyCenter.shared.unregisterAll()
     }
 

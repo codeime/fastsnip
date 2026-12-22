@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               !ScrollCapture.isActive,
               PinWindow.count == 0,
               OCRPanel.count == 0,
+              Work.count == 0,
               SettingsWindow.shared == nil,
               !SettingsHelper.isOpen,
               PermissionsWindow.shared == nil,
@@ -202,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Log.write(String(format: "sleep/lock refresh: footprint %.1f MB -> relaunch", Double(fp) / (1024 * 1024)))
         Log.flush()
         Self.relaunch(background: true)
+        relaunching = false                    // still here: it could not, the next time it may
     }
 
     /// Starts a new Fastsnip and quits this one (a new Screen Recording permission needs it). The
@@ -212,7 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "n=0; while kill -0 \"$1\" 2>/dev/null && [ \"$n\" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; /usr/bin/open \(flag)\"$0\"",
                        Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
-        try? p.run()
+        // nothing to open the new one: this one stays
+        do { try p.run() } catch { Log.write("relaunch failed: \(error)"); return }
         NSApp.terminate(nil)
     }
 }

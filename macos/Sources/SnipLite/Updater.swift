@@ -265,6 +265,7 @@ final class Updater {
     }
 
     private func unpackAndSwap(_ zip: URL, release r: Release, replacing app: URL) {
+        let mine = round
         DispatchQueue.global(qos: .userInitiated).async {
             let result: Result<URL, Error> = Result {
                 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Fastsnip-update-\(UUID().uuidString)")
@@ -290,23 +291,68 @@ final class Updater {
                 return new
             }
             DispatchQueue.main.async {
+                guard Updater.shared.round == mine else {       // one from the settings process took its place
+                    if case .success(let new) = result { try? FileManager.default.removeItem(at: new.deletingLastPathComponent()) }
+                    return
+                }
                 switch result {
-                case .success(let new): Updater.shared.swapWhenFree(new, replacing: app)
+                case .success(let new):
+                    if SettingsHelper.isChildProcess {
+                        Updater.shared.unpacked = new
+                        Updater.shared.state = .waiting
+                        SettingsHelper.handOverUpdate(new)
+                    } else {
+                        Updater.shared.swapWhenFree(new, replacing: app)
+                    }
                 case .failure(let e): Updater.shared.state = .failed(String(format: L.t("updFailed"), e.localizedDescription))
                 }
             }
         }
     }
 
-    /// Not in the middle of a capture: what is drawn in it would be lost.
+    /// The new app the settings process has unpacked and checked: this process, the one that runs
+    /// Fastsnip, puts it in place, since it is the one that has to quit for it. It takes the place
+    /// of one this process has on its way: the settings process waits for this one.
+    func adopt(_ new: URL) {
+        switch state {
+        case .downloading, .waiting: cancel()
+        case .installing: round += 1
+        default: break
+        }
+        adopted = true
+        swapWhenFree(new, replacing: URL(fileURLWithPath: Bundle.main.bundlePath))
+    }
+    /// The settings process gave that update up while it waited.
+    func dropAdopted() { if adopted { cancel() } }
+    private var adopted = false
+
+    /// The app could not be replaced: said here, and in the settings process if it is its update.
+    func swapFailed(_ why: String) {
+        state = .failed(why)
+        if adopted { adopted = false; Self.tellFailed(why) }
+    }
+    /// (The tests take its place.)
+    static var tellFailed: (String) -> Void = { SettingsHelper.updateFailed($0) }
+
+    /// In the settings process: the main one could not replace the app. Trying again starts over.
+    func handOverFailed(_ why: String) {
+        guard state == .waiting else { return }
+        if let dir = unpacked?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: dir) }
+        unpacked = nil
+        state = .failed(why)
+    }
+
+    /// Not in the middle of a capture, nor before its picture is where it goes: it would be lost.
+    private static var free: Bool { CaptureSession.current == nil && !ScrollCapture.isActive && Work.count == 0 }
+
     private func swapWhenFree(_ new: URL, replacing app: URL) {
-        if CaptureSession.current == nil && !ScrollCapture.isActive { Updater.swap(new, app); return }
+        if Self.free { Updater.swap(new, app); return }
         unpacked = new
         state = .waiting
         waiting?.invalidate()
         let t = Timer(timeInterval: 0.5, repeats: true) { t in
             MainActor.assumeIsolated {
-                guard CaptureSession.current == nil, !ScrollCapture.isActive else { return }
+                guard Self.free else { return }
                 t.invalidate()
                 Updater.shared.waiting = nil
                 Updater.shared.unpacked = nil
@@ -327,6 +373,8 @@ final class Updater {
         case .failed where latest.map { Updater.newer($0.version, than: Updater.current) } == true: break
         default: return
         }
+        if SettingsHelper.isChildProcess, state == .waiting { SettingsHelper.cancelUpdate() }
+        adopted = false
         round += 1
         download?.cancel()
         download = nil
@@ -370,7 +418,11 @@ final class Updater {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", script, String(ProcessInfo.processInfo.processIdentifier), app.path, new.path, tempParent]
-        try? p.run()
+        // without the script nothing would take this one's place: it stays
+        do { try p.run() } catch {
+            shared.swapFailed(String(format: L.t("updFailed"), error.localizedDescription))
+            return
+        }
         NSApp.terminate(nil)
     }
 

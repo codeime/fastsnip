@@ -247,8 +247,11 @@ final class UpdateWindow: NSObject, NSWindowDelegate {
 
     // MARK: its states
 
+    /// The number of pins changed.
+    func refresh() { update(Updater.shared.state) }
+
     private func update(_ st: Updater.State) {
-        let n = PinWindow.count
+        let n = SettingsHelper.pinCount
         pins.stringValue = n > 0 ? String(format: L.t("updPins"), n) : ""
         pins.isHidden = n == 0
         var error: String?

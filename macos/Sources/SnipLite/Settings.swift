@@ -55,7 +55,6 @@ final class Prefs {
         return color
     }
     func setColor(_ c: NSColor, for t: Tool) { d.set(String(c.hexString.dropFirst()), forKey: "color.\(t)") }
-    /// The width of the drawing tools (also sets text size, number size and mosaic squares).
     /// Where ⇧F1 (quick capture) saves: the Desktop unless chosen.
     var quickFolder: URL {
         get {
@@ -226,7 +225,7 @@ final class Prefs {
 /// A field that records a shortcut: click it, then press the keys. Delete or Backspace clears it.
 /// With the mouse on its row, a button at its end puts the default back (none, for some), once
 /// confirmed; not there while it is the default already. While it records, Cancel (or Esc, or a
-/// click anywhere else) keeps the old one.
+/// click anywhere else, or the window no longer in front) keeps the old one.
 final class HotKeyField: NSButton, NSPopoverDelegate {
     var hotkey: HotKey? { didSet { refresh() } }
     var onChange: ((HotKey?) -> Void)?
@@ -288,10 +287,12 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
 
     deinit {
         if let c = clicks { NSEvent.removeMonitor(c) }
+        if let l = leaving { NotificationCenter.default.removeObserver(l) }
     }
 
     let resetButton = NSButton(), cancelButton = NSButton()
     private var clicks: Any?
+    private var leaving: NSObjectProtocol?
 
     @objc private func cancelRecording() { if recording { window?.makeFirstResponder(nil) } }
 
@@ -299,7 +300,12 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
     /// empty part of the window would not, by itself).
     private func watchClicks(_ on: Bool) {
         if let c = clicks { NSEvent.removeMonitor(c); clicks = nil }
+        if let l = leaving { NotificationCenter.default.removeObserver(l); leaving = nil }
         guard on else { return }
+        // another app or window has the keyboard now (⌘Tab): the keys pressed there are not for here
+        leaving = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancelRecording() }
+        }
         clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
             if let self, e.window !== self.window || !self.bounds.contains(self.convert(e.locationInWindow, from: nil)) { self.cancelRecording() }
             return e
@@ -426,7 +432,7 @@ final class HotKeyField: NSButton, NSPopoverDelegate {
 
     override var acceptsFirstResponder: Bool { true }
     override func resignFirstResponder() -> Bool {
-        if recording { recording = false; _ = SettingsHelper.reloadHotkeys() }
+        if recording { recording = false; SettingsHelper.reloadHotkeys() }
         return super.resignFirstResponder()
     }
 
@@ -464,13 +470,22 @@ enum SettingsHelper {
     static let focusNote = NSNotification.Name(prefix + "focus")
     static let hotkeysPauseNote = NSNotification.Name(prefix + "hotkeysPause")
     static let hotkeysReloadNote = NSNotification.Name(prefix + "hotkeysReload")
+    /// The answer to a reload: "<its number>|<the actions whose shortcut could not be registered>".
+    static let hotkeysLoadedNote = NSNotification.Name(prefix + "hotkeysLoaded")
+    /// An F key pressed while a field records, seen by the main process's event tap: "<key code>,<modifiers>".
+    static let fKeyNote = NSNotification.Name(prefix + "fKey")
     static let themeApplyNote = NSNotification.Name(prefix + "themeApply")
     static let pinsApplyLevelNote = NSNotification.Name(prefix + "pinsApplyLevel")
+    static let pinsCountNote = NSNotification.Name(prefix + "pinsCount")
+    /// The main process could not put the handed over update in place: why, as the window says it.
+    static let updateFailedNote = NSNotification.Name(prefix + "updateFailed")
     static let permissionsShowNote = NSNotification.Name(prefix + "permissionsShow")
 
     private static var child: Process?
     private static var mainObservers: [NSObjectProtocol] = []
-    private static var childObserver: NSObjectProtocol?
+    private static var childObservers: [NSObjectProtocol] = []
+    private static var reloads = 0
+    private static var awaited: (id: Int, done: ([HotAction]) -> Void)?
     private static var parentWatch: Timer?
 
     static var isOpen: Bool { child?.isRunning == true }
@@ -483,13 +498,86 @@ enum SettingsHelper {
         if isChildProcess { post(hotkeysPauseNote) } else { HotKeyCenter.shared.unregisterAll() }
     }
 
-    @discardableResult
-    static func reloadHotkeys() -> [HotAction] {
-        if isChildProcess {
-            post(hotkeysReloadNote)
-            return []
+    /// Registers the shortcuts as they are set now; `done` gets the actions that failed (another
+    /// app has the shortcut), from the main process a moment later.
+    static func reloadHotkeys(_ done: (([HotAction]) -> Void)? = nil) {
+        guard isChildProcess else {
+            let failed = HotKeyCenter.shared.registerAll()
+            done?(failed)
+            return
         }
-        return HotKeyCenter.shared.registerAll()
+        reloads += 1
+        if let done { awaited = (reloads, done) }
+        UserDefaults.standard.synchronize()      // written before the main process reads it
+        post(hotkeysReloadNote, object: String(reloads))
+    }
+
+    static func loadedAnswer(_ id: String, _ failed: [HotAction]) -> String {
+        id + "|" + failed.map(\.rawValue).joined(separator: ",")
+    }
+    static func readLoaded(_ s: String) -> (id: Int, failed: [HotAction])? {
+        let p = s.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard p.count == 2, let id = Int(p[0]) else { return nil }
+        return (id, p[1].split(separator: ",").compactMap { HotAction(rawValue: String($0)) })
+    }
+
+    /// The event tap is the main process's, the field that records is here: it sends the key over.
+    static func sendFKey(_ code: Int, mods: UInt32) { post(fKeyNote, object: "\(code),\(mods)") }
+    static func readFKey(_ s: String) -> (code: Int, mods: UInt32)? {
+        let p = s.split(separator: ",")
+        guard p.count == 2, let code = Int(p[0]), let mods = UInt32(p[1]) else { return nil }
+        return (code, mods)
+    }
+
+    /// How many pins are up, for the update window (they close with the main process): told to the
+    /// settings process as it starts, then as it changes.
+    static var pinCount: Int { isChildProcess ? pinsThere : PinWindow.count }
+    private static let pinsKey = "FASTSNIP_PINS"
+    private static var pinsThere = ProcessInfo.processInfo.environment[pinsKey].flatMap(Int.init) ?? 0
+    static func pinsChanged() { if isOpen { post(pinsCountNote, object: String(PinWindow.count)) } }
+
+    // MARK: an update found and unpacked in the settings process
+
+    /// The main process is the one to be replaced: it is told where the new app is, over the pipe
+    /// that is this process's standard output (a notification could come from any program), and
+    /// swaps the apps when it is free to quit.
+    nonisolated private static let updateReady = "update-ready ", updateCancelled = "update-cancelled"
+    static func handOverUpdate(_ new: URL) { tell(updateReady + new.path) }
+    static func cancelUpdate() { tell(updateCancelled) }
+    static func updateFailed(_ why: String) { post(updateFailedNote, object: why) }
+    private static func tell(_ line: String) {
+        try? FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8))
+    }
+
+    enum Told: Equatable { case updateReady(URL), updateCancelled }
+    /// Takes the whole lines off `buffer`; anything else a library may print is passed over.
+    nonisolated static func read(_ buffer: inout Data) -> [Told] {
+        var out: [Told] = []
+        while let end = buffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: buffer[buffer.startIndex..<end], as: UTF8.self)
+            buffer = Data(buffer[buffer.index(after: end)...])
+            if line == updateCancelled { out.append(.updateCancelled) }
+            else if line.hasPrefix(updateReady + "/") { out.append(.updateReady(URL(fileURLWithPath: String(line.dropFirst(updateReady.count))))) }
+        }
+        return out
+    }
+
+    private static func listen(to pipe: Pipe) {
+        final class Buffer: @unchecked Sendable { var data = Data() }
+        let buffer = Buffer()                    // used by the handler alone, one call at a time
+        pipe.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            buffer.data.append(d)
+            for t in read(&buffer.data) {
+                DispatchQueue.main.async {
+                    switch t {
+                    case .updateReady(let new): Updater.shared.adopt(new)
+                    case .updateCancelled: Updater.shared.dropAdopted()
+                    }
+                }
+            }
+        }
     }
 
     static func syncPins() {
@@ -509,12 +597,19 @@ enum SettingsHelper {
         guard mainObservers.isEmpty else { return }
         let dc = DistributedNotificationCenter.default()
         mainObservers.append(dc.addObserver(forName: hotkeysPauseNote, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { HotKeyCenter.shared.unregisterAll() }
-        })
-        mainObservers.append(dc.addObserver(forName: hotkeysReloadNote, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
+                guard isOpen else { return }     // its end puts the shortcuts back: none, nothing would
+                HotKeyCenter.shared.unregisterAll()
+                TopRowKeys.shared.recordingInSettings = true
+            }
+        })
+        mainObservers.append(dc.addObserver(forName: hotkeysReloadNote, object: nil, queue: .main) { n in
+            let id = n.object as? String ?? ""
+            MainActor.assumeIsolated {
+                TopRowKeys.shared.recordingInSettings = false
+                UserDefaults.standard.synchronize()
                 Prefs.shared.invalidateCaches()
-                HotKeyCenter.shared.registerAll()
+                post(hotkeysLoadedNote, object: loadedAnswer(id, HotKeyCenter.shared.registerAll()))
                 TopRowKeys.shared.update(prompt: false)
             }
         })
@@ -541,9 +636,14 @@ enum SettingsHelper {
         let p = Process()
         p.executableURL = exe
         p.arguments = ["--settings"] + (tab.map { [String($0)] } ?? [])
+        p.environment = ProcessInfo.processInfo.environment.merging([pinsKey: String(PinWindow.count)]) { $1 }
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        listen(to: pipe)
         p.terminationHandler = { _ in
             DispatchQueue.main.async {
                 if child === p { child = nil }
+                TopRowKeys.shared.recordingInSettings = false
                 Prefs.shared.invalidateCaches()
                 HotKeyCenter.shared.registerAll()
                 Prefs.shared.applyTheme()
@@ -578,10 +678,36 @@ enum SettingsHelper {
                 NSApp.terminate(nil)
             }
         }
-        childObserver = DistributedNotificationCenter.default().addObserver(forName: focusNote, object: nil, queue: .main) { n in
+        let dc = DistributedNotificationCenter.default()
+        childObservers.append(dc.addObserver(forName: focusNote, object: nil, queue: .main) { n in
             let nextTab = (n.object as? String).flatMap(Int.init)
             MainActor.assumeIsolated { SettingsWindow.showInProcess(tab: nextTab) }
-        }
+        })
+        childObservers.append(dc.addObserver(forName: hotkeysLoadedNote, object: nil, queue: .main) { n in
+            let answer = n.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let (id, failed) = readLoaded(answer), let a = awaited, a.id == id else { return }
+                awaited = nil
+                a.done(failed)
+            }
+        })
+        childObservers.append(dc.addObserver(forName: pinsCountNote, object: nil, queue: .main) { n in
+            let count = (n.object as? String).flatMap(Int.init) ?? 0
+            MainActor.assumeIsolated {
+                pinsThere = count
+                UpdateWindow.shared?.refresh()
+            }
+        })
+        childObservers.append(dc.addObserver(forName: updateFailedNote, object: nil, queue: .main) { n in
+            let why = n.object as? String ?? ""
+            MainActor.assumeIsolated { Updater.shared.handOverFailed(why) }
+        })
+        childObservers.append(dc.addObserver(forName: fKeyNote, object: nil, queue: .main) { n in
+            let key = n.object as? String ?? ""
+            MainActor.assumeIsolated {
+                if let (code, mods) = readFKey(key) { HotKeyField.active?.takeFKey(code, mods: mods) }
+            }
+        })
         SettingsWindow.showInProcess(tab: tab)
         app.run()
     }
@@ -785,15 +911,17 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                 // one of Fastsnip's own already, its feature on or off: said which, the old one kept
                 if let k, let other = HotAction.using(k, but: a) {
                     f?.hotkey = Prefs.shared.hotkey(a)
-                    _ = SettingsHelper.reloadHotkeys()
+                    SettingsHelper.reloadHotkeys()
                     NSSound.beep()
                     self?.say(String(format: L.t("hkTaken"), k.display, other.title), in: self?.keyNote, error: true)
                     return
                 }
                 Prefs.shared.setHotkey(a, k)
                 self?.showKeys()
-                let failed = SettingsHelper.reloadHotkeys()
-                self?.say(failed.contains(a) ? L.t("hkConflict") : L.t("hkFoot"), in: self?.keyNote, error: failed.contains(a))
+                self?.say(L.t("hkFoot"), in: self?.keyNote)
+                SettingsHelper.reloadHotkeys { [weak self] failed in
+                    if failed.contains(a) { self?.say(L.t("hkConflict"), in: self?.keyNote, error: true) }
+                }
             }
             let r = row(keyIcons[a], a.title, nil, f)
             f.follow(r)
@@ -1167,7 +1295,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleOCR(_ b: NSSwitch) {
         Prefs.shared.ocrEnabled = b.state == .on
-        _ = SettingsHelper.reloadHotkeys()
+        SettingsHelper.reloadHotkeys()
         quickChanged()
     }
 
@@ -1210,7 +1338,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleQuick(_ b: NSSwitch) {
         Prefs.shared.quickEnabled = b.state == .on
-        _ = SettingsHelper.reloadHotkeys()
+        SettingsHelper.reloadHotkeys()
         quickChanged()
     }
 

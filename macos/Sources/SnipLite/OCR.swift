@@ -84,17 +84,17 @@ enum OCR {
         return 0
     }
 
-    /// A picture much taller than wide (a scrolling capture) read in slices: Vision makes a picture
-    /// smaller to read it, and one many screens tall would be made too small to read. The slices
-    /// overlap by more than a line is tall; a line is kept from the slice its middle is in the own
-    /// part of (`own`: the slice less half the overlap at each end shared with another), where it
-    /// is whole. Others: one slice, all of it.
     /// The same line, read by two slices.
     private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
         let i = a.intersection(b)
         return !i.isNull && i.height > min(a.height, b.height) / 2 && i.width > min(a.width, b.width) / 3
     }
 
+    /// A picture much taller than wide (a scrolling capture) read in slices: Vision makes a picture
+    /// smaller to read it, and one many screens tall would be made too small to read. The slices
+    /// overlap by more than a line is tall; a line is kept from the slice its middle is in the own
+    /// part of (`own`: the slice less half the overlap at each end shared with another), where it
+    /// is whole. Others: one slice, all of it.
     static func slices(width w: Int, height h: Int) -> [(rows: Range<Int>, own: Range<Int>)] {
         let tall = min(max(w * 3 / 2, 1600), 4000), overlap = 300
         guard h > tall + tall / 2 else { return [(0..<h, 0..<h)] }
@@ -114,6 +114,7 @@ enum OCR {
     /// `done` (on the main thread) is only called with text. With those notices off in Settings,
     /// no text or a failure is a beep.
     static func recognize(_ img: CGImage, on screen: NSScreen?, done: @escaping (OCRText) -> Void) {
+        Work.begin()
         let notice = Notice.busy(.ocr, L.t("reading"), slow: L.t("readingSlow"), on: screen)
         DispatchQueue.global(qos: .userInteractive).async {
             let t = Date()
@@ -121,6 +122,7 @@ enum OCR {
             let text = items.map(layout)
             Log.write(String(format: "OCR %.2fs%@", Date().timeIntervalSince(t), items == nil ? " failed" : ""))
             DispatchQueue.main.async {
+                defer { Work.end() }
                 Notice.done(notice)                  // first: the notices may have been turned off meanwhile
                 if let text, !text.plain.isEmpty { done(text); return }
                 if !Prefs.shared.shows(.ocr) { NSSound.beep() }

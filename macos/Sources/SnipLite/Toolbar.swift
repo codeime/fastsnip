@@ -879,7 +879,6 @@ final class Toolbar: NSView {
     /// nothing, rather than the size of the tool, as on the capture screen.
     override func scrollWheel(with event: NSEvent) {}
 
-    var fullHeight: CGFloat { paletteRow.frame.maxY }
 
     func select(_ t: Tool?) {
         tool = t

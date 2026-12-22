@@ -114,7 +114,7 @@ enum Palette {
 /// What it covers it with is separate: mosaic, or a solid color (`Annotation.solid`).
 enum MosaicMode: String { case rect, brush }
 
-struct Annotation {
+struct Annotation: Equatable {
     var tool: Tool
     var color: NSColor
     var width: CGFloat
@@ -199,10 +199,13 @@ struct Annotation {
         // opacity: where its parts meet (an arrow's shaft and head, a number's circle and digit,
         // a path crossing itself) nothing shows through twice.
         let p1 = points.last ?? p0
-        let layered = (color.alphaComponent < 1 || tool == .marker) && hasColor && tool != .text
-        let color = layered ? self.color.withAlphaComponent(1) : self.color
+        // One path stroked or filled once has no such parts, and is spared the layer, which costs
+        // several times the drawing itself.
+        let seeThrough = (color.alphaComponent < 1 || tool == .marker) && hasColor && tool != .text
+        let layered = seeThrough && (tool == .arrow || tool == .number)
+        let color = seeThrough ? self.color.withAlphaComponent(1) : self.color
+        if seeThrough { ctx.setAlpha(tool == .marker ? self.color.alphaComponent * 0.4 : self.color.alphaComponent) }
         if layered {
-            ctx.setAlpha(tool == .marker ? self.color.alphaComponent * 0.4 : self.color.alphaComponent)
             let pad = width * 3 + 12
             let baseRect = tool == .arrow ? Self.arrowPath(from: p0, to: p1, width: width).boundingBoxOfPath : bounds
             ctx.beginTransparencyLayer(in: baseRect.insetBy(dx: -pad, dy: -pad), auxiliaryInfo: nil)
@@ -305,6 +308,13 @@ struct Annotation {
         ctx.strokePath()
     }
 
+    /// An arrow's head: its length, its half width, where the shaft meets it (the wings sweep back
+    /// a little); and the shaft's half width. Short arrows keep a shaft.
+    private static func arrowSizes(_ len: CGFloat, _ w: CGFloat) -> (head: CGFloat, half: CGFloat, neck: CGFloat, shaft: CGFloat) {
+        let head = min(len * 0.6, max(16, w * 3.3)), half = head * 0.48
+        return (head, half, head * 0.8, min(w / 2, half * 0.6))
+    }
+
     /// The arrow as one outline: an even shaft of the line's width with a round end, and a
     /// head whose wings sweep back a little past where the shaft meets it.
     static func arrowPath(from a: CGPoint, to b: CGPoint, width w: CGFloat) -> CGPath {
@@ -316,10 +326,7 @@ struct Annotation {
         func at(_ along: CGFloat, _ side: CGFloat) -> CGPoint {    // from the tip, back and across
             CGPoint(x: b.x - u.x * along + n.x * side, y: b.y - u.y * along + n.y * side)
         }
-        let head = min(len * 0.6, max(16, w * 3.3))               // short arrows keep a shaft
-        let half = head * 0.48                                    // the head's half width
-        let neck = head * 0.8                                     // the wings sweep back a little
-        let shaft = min(w / 2, half * 0.6), tail = shaft          // even, with a round end
+        let (head, half, neck, shaft) = arrowSizes(len, w), tail = shaft
         // tip, one wing, the neck, the tail (round), the neck, the other wing
         path.move(to: b)
         path.addLine(to: at(head, half))
@@ -343,8 +350,7 @@ struct Annotation {
         func at(_ along: CGFloat, _ side: CGFloat) -> CGPoint {
             CGPoint(x: b.x - u.x * along + n.x * side, y: b.y - u.y * along + n.y * side)
         }
-        let head = min(len * 0.6, max(16, w * 3.3)), half = head * 0.48, neck = head * 0.8
-        let shaft = min(w / 2, half * 0.6)
+        let (head, half, neck, shaft) = arrowSizes(len, w)
         let path = CGMutablePath()
         path.move(to: b)
         path.addLine(to: at(head, half))
@@ -461,17 +467,18 @@ extension Annotation {
         return []
     }
 
-    /// Text: corners just outside its box; dragging one scales the text.
-    var textHandles: [CGPoint] { tool == .text ? Self.corners(bounds.insetBy(dx: -Self.textPad, dy: -Self.textPad)) : [] }
+    /// A text, a number, a freehand stroke: corners just outside its box; dragging one scales it.
+    /// None for the other kinds.
+    var scaleHandles: [CGPoint] {
+        guard tool == .text || tool == .number || isStrokeLike else { return [] }
+        return Self.corners(bounds.insetBy(dx: -Self.textPad, dy: -Self.textPad))
+    }
     static let textPad: CGFloat = 4
 
     static func corners(_ r: CGRect) -> [CGPoint] {
         [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
          CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
     }
-
-    /// A freehand stroke: corners just outside its box; dragging one scales the stroke.
-    var strokeHandles: [CGPoint] { isStrokeLike ? Self.corners(bounds.insetBy(dx: -Self.textPad, dy: -Self.textPad)) : [] }
 
     /// Scales a freehand stroke by dragging corner `i` to `p` (the opposite corner stays); the
     /// line keeps its width.
@@ -480,7 +487,7 @@ extension Annotation {
         var line = CGRect(origin: orig.points.first ?? .zero, size: .zero)
         for q in orig.points { line = line.union(CGRect(origin: q, size: .zero)) }
         let tight = Self.corners(line)
-        let pad = orig.strokeHandles.first.map { line.minX - $0.x } ?? 0
+        let pad = orig.scaleHandles.first.map { line.minX - $0.x } ?? 0
         let right = i == 1 || i == 2, down = i == 2 || i == 3
         let target = CGPoint(x: p.x - (right ? pad : -pad), y: p.y - (down ? pad : -pad))
         let fixed = tight[(i + 2) % 4], moved = tight[i]
@@ -490,12 +497,9 @@ extension Annotation {
         points = orig.points.map { CGPoint(x: fixed.x + ($0.x - fixed.x) * kx, y: fixed.y + ($0.y - fixed.y) * ky) }
     }
 
-    /// A number: corners just outside its circle; dragging one scales it.
-    var numberHandles: [CGPoint] { tool == .number ? Self.corners(bounds.insetBy(dx: -Self.textPad, dy: -Self.textPad)) : [] }
-
     /// Scales a number by dragging corner `i` to `p`; the opposite corner stays where it is.
     mutating func scaleNumber(corner i: Int, to p: CGPoint, from orig: Annotation) {
-        let hs = orig.numberHandles
+        let hs = orig.scaleHandles
         guard hs.count == 4 else { return }
         let fixed = hs[(i + 2) % 4]
         let side = max(abs(p.x - fixed.x), abs(p.y - fixed.y)) - Self.textPad * 2
@@ -507,7 +511,7 @@ extension Annotation {
 
     /// Scales a text by dragging corner `i` to `p`; the opposite corner stays where it is.
     mutating func scaleText(corner i: Int, to p: CGPoint, from orig: Annotation) {
-        let hs = orig.textHandles
+        let hs = orig.scaleHandles
         guard hs.count == 4 else { return }
         let fixed = hs[(i + 2) % 4]
         let oldH = orig.bounds.height

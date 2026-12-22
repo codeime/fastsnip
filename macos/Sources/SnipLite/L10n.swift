@@ -25,7 +25,7 @@ enum L {
     }
 
     static let en: [String: String] = [
-        "longCapture": "Scrolling capture", "longButton": "Scrolling capture button on the toolbar", "longNoDrawings": "Scrolling capture keeps no drawings: undo them first", "longNoPin": "Not when editing a pin", "longDiscard": "Press Esc or ✕ again to discard it", "long": "Scrolling capture (⌘L)", "longHint": "Scroll to stitch · Return: done · Esc: cancel", "longLost": "Too fast: scroll back a little", "longFull": "As long as it can get: press Return", "longOcr": "Read text", "longOcrCopy": "Copy text", "longPin": "Pin to screen", "longSave": "Save",
+        "longCapture": "Scrolling capture", "longButton": "Scrolling capture button on the toolbar", "longNoDrawings": "Scrolling capture keeps no drawings: undo them first", "longNoPin": "Not when editing a pin", "longUnsaved": "The scrolling capture is not saved. Throw it away?", "longSaveAgain": "Save…", "longThrowAway": "Throw Away", "longDiscard": "Press Esc or ✕ again to discard it", "long": "Scrolling capture (⌘L)", "longHint": "Scroll to stitch · Return: done · Esc: cancel", "longLost": "Too fast: scroll back a little", "longFull": "As long as it can get: press Return", "longOcr": "Read text", "longOcrCopy": "Copy text", "longPin": "Pin to screen", "longSave": "Save",
         "line.solid": "Solid line", "line.dashed": "Dashed line", "line.dotted": "Dotted line", "line.dashDot": "Dash-dot line", "lineStyle": "Line style", "cornerRadius": "Corner radius", "cornerRadiusTip": "Corner radius: %@ (⇧ + wheel)", "moreColors": "More colors…", "coverMosaic": "Cover with mosaic", "coverColor": "Cover with a color",
         "quickTab": "Quick capture",
         "quickEnable": "Turn on quick capture",
@@ -61,7 +61,7 @@ enum L {
     ]
 
     static let zhHans: [String: String] = [
-        "longCapture": "长截图", "longButton": "工具栏显示长截图按钮", "longNoDrawings": "长截图不保留标注，请先撤销标注", "longNoPin": "编辑贴图时不能长截图", "longDiscard": "再按一次 Esc 或 ✕ 放弃长图", "long": "长截图 (⌘L)", "longHint": "滚动页面自动拼接 · 回车完成 · Esc 取消", "longLost": "滚得太快了，往回滚一点", "longFull": "已到最大长度，按回车完成", "longOcr": "识别文字", "longOcrCopy": "复制文字", "longPin": "贴到屏幕", "longSave": "保存",
+        "longCapture": "长截图", "longButton": "工具栏显示长截图按钮", "longNoDrawings": "长截图不保留标注，请先撤销标注", "longNoPin": "编辑贴图时不能长截图", "longUnsaved": "长截图还没有保存，要丢弃吗？", "longSaveAgain": "保存…", "longThrowAway": "丢弃", "longDiscard": "再按一次 Esc 或 ✕ 放弃长图", "long": "长截图 (⌘L)", "longHint": "滚动页面自动拼接 · 回车完成 · Esc 取消", "longLost": "滚得太快了，往回滚一点", "longFull": "已到最大长度，按回车完成", "longOcr": "识别文字", "longOcrCopy": "复制文字", "longPin": "贴到屏幕", "longSave": "保存",
         "line.solid": "实线", "line.dashed": "虚线", "line.dotted": "点线", "line.dashDot": "点划线", "lineStyle": "线型", "cornerRadius": "圆角", "cornerRadiusTip": "圆角：%@（⇧ + 滚轮）", "moreColors": "更多颜色…", "coverMosaic": "用马赛克遮挡", "coverColor": "用颜色遮挡",
         "quickTab": "快速截图",
         "quickEnable": "启用快速截图",
@@ -97,7 +97,7 @@ enum L {
     ]
 
     static let zhHant: [String: String] = [
-        "longCapture": "長截圖", "longButton": "工具列顯示長截圖按鈕", "longNoDrawings": "長截圖不保留標註，請先復原標註", "longNoPin": "編輯貼圖時不能長截圖", "longDiscard": "再按一次 Esc 或 ✕ 放棄長圖", "long": "長截圖 (⌘L)", "longHint": "捲動頁面自動拼接 · Return 完成 · Esc 取消", "longLost": "捲得太快了，往回捲一點", "longFull": "已達最大長度，按 Return 完成", "longOcr": "辨識文字", "longOcrCopy": "複製文字", "longPin": "貼到螢幕", "longSave": "儲存",
+        "longCapture": "長截圖", "longButton": "工具列顯示長截圖按鈕", "longNoDrawings": "長截圖不保留標註，請先復原標註", "longNoPin": "編輯貼圖時不能長截圖", "longUnsaved": "長截圖還沒有儲存，要丟棄嗎？", "longSaveAgain": "儲存…", "longThrowAway": "丟棄", "longDiscard": "再按一次 Esc 或 ✕ 放棄長圖", "long": "長截圖 (⌘L)", "longHint": "捲動頁面自動拼接 · Return 完成 · Esc 取消", "longLost": "捲得太快了，往回捲一點", "longFull": "已達最大長度，按 Return 完成", "longOcr": "辨識文字", "longOcrCopy": "複製文字", "longPin": "貼到螢幕", "longSave": "儲存",
         "line.solid": "實線", "line.dashed": "虛線", "line.dotted": "點線", "line.dashDot": "點劃線", "lineStyle": "線型", "cornerRadius": "圓角", "cornerRadiusTip": "圓角：%@（⇧ + 滾輪）", "moreColors": "更多顏色…", "coverMosaic": "用馬賽克遮擋", "coverColor": "用顏色遮擋",
         "quickTab": "快速截圖",
         "quickEnable": "啟用快速截圖",

@@ -3,13 +3,15 @@ import AppKit
 /// An image pinned above the other windows. Drag to move, wheel to zoom (⌥ + wheel: opacity),
 /// double-click or Esc to close, right-click for more.
 final class PinWindow: NSPanel {
-    private static var all: [PinWindow] = []
+    private static var all: [PinWindow] = [] {
+        didSet { if all.count != oldValue.count { MainActor.assumeIsolated { SettingsHelper.pinsChanged() } } }
+    }
     static var count: Int { all.count }
     private static var hidden = false
 
     private(set) var image: CGImage
     private(set) var baseSize: CGSize
-    private var zoom: CGFloat = 1
+    private(set) var zoom: CGFloat = 1
 
     static func show(_ img: CGImage, frame: CGRect) {
         let w = PinWindow(image: img, frame: frame)
@@ -120,6 +122,9 @@ final class PinWindow: NSPanel {
         setFrame(nf, display: true)
     }
 
+    /// Zoomed in far enough that its pixels show as squares.
+    var showsPixels: Bool { zoom > 1.5 }
+
     func copyImage() { Clipboard.copy(image, size: baseSize); Notice.copied(image) }
 
     /// Draws on the pin with the capture tools; ✓ puts the result back here.
@@ -128,12 +133,13 @@ final class PinWindow: NSPanel {
         CaptureSession.start(.editPin(self))
     }
 
-    /// The edited picture, at the size it was shown (its zoom starts over).
-    func replaceImage(_ img: CGImage, size: CGSize) {
+    /// The edited picture; `size` is its own, before the zoom the pin has now. A pin closed
+    /// meanwhile (while the save panel was open) is there again.
+    func replaceImage(_ img: CGImage, baseSize base: CGSize) {
         image = img
-        baseSize = size
-        zoom = 1
-        let f = frame
+        baseSize = base
+        if !PinWindow.all.contains(self) { PinWindow.all.append(self) }
+        let f = frame, size = CGSize(width: base.width * zoom, height: base.height * zoom)
         setFrame(CGRect(x: f.minX, y: f.maxY - size.height, width: size.width, height: size.height), display: true)
         contentView?.needsDisplay = true
         NSApp.activate(ignoringOtherApps: true)
@@ -154,7 +160,7 @@ final class PinView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let pin, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.interpolationQuality = bounds.width > pin.baseSize.width * 1.5 ? .none : .high
+        ctx.interpolationQuality = pin.showsPixels ? .none : .high
         ctx.draw(pin.image, in: bounds)
         ctx.setStrokeColor(Palette.accent.withAlphaComponent(0.9).cgColor)
         ctx.setLineWidth(1)

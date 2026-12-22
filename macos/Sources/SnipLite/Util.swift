@@ -2,15 +2,65 @@ import AppKit
 import os
 import UniformTypeIdentifiers
 
+/// Work whose result the user is waiting for, with no window of its own that says so: a picture on
+/// its way to the clipboard or a file, a save panel, text being read. Fastsnip does not quit by
+/// itself (an update, the refresh while locked) as long as there is any. Main thread only.
+enum Work {
+    private(set) static var count = 0
+    static func begin() { count += 1 }
+    static func end() { count = max(0, count - 1) }
+}
+
+/// Runs a modal alert from the run loop, not from a block on the main queue: that queue stands
+/// still until such a block returns, and with it the shortcuts and everything else sent there.
+private func modally(_ run: @escaping () -> Void) {
+    RunLoop.main.perform(inModes: [.common], block: run)
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+}
+
 enum Clipboard {
-    /// Copies an image as PNG and TIFF, with its size in points so it pastes at screen size.
-    static func copy(_ img: CGImage, size: CGSize) {
-        let rep = NSBitmapImageRep(cgImage: img)
-        rep.size = size
-        let pb = NSPasteboard.general
+    private static let queue = DispatchQueue(label: "fastsnip.clipboard", qos: .userInitiated)
+
+    /// Copies an image as PNG and TIFF, with its size in points so it pastes at screen size. The
+    /// clipboard is taken at once, so what is copied after this stays; the data is made off the
+    /// main thread (a whole screen as PNG takes 60 ms and more, and the event tap that every key
+    /// press goes through is on it). Whoever pastes before it is ready waits for it.
+    static func copy(_ img: CGImage, size: CGSize, to pb: NSPasteboard = .general) {
+        let data = ImageData(), item = NSPasteboardItem()
+        item.setDataProvider(data, forTypes: [.png, .tiff])
         pb.clearContents()
-        if let png = rep.representation(using: .png, properties: [:]) { pb.setData(png, forType: .png) }
-        if let tiff = rep.tiffRepresentation { pb.setData(tiff, forType: .tiff) }
+        pb.writeObjects([item])
+        let mine = pb.changeCount
+        Work.begin()
+        queue.async {
+            autoreleasepool {
+                let rep = NSBitmapImageRep(cgImage: img)
+                rep.size = size
+                data.set(png: rep.representation(using: .png, properties: [:]), tiff: rep.tiffRepresentation)
+            }
+            DispatchQueue.main.async {
+                defer { Work.end() }
+                guard pb.changeCount == mine else { return }     // something else was copied since
+                let (png, tiff) = data.get()
+                guard png != nil || tiff != nil else { pb.clearContents(); NSSound.beep(); return }
+                // the data itself in place of the promise: it stays when Fastsnip quits
+                if let png { pb.setData(png, forType: .png) }
+                if let tiff { pb.setData(tiff, forType: .tiff) }
+            }
+        }
+    }
+
+    /// The data of a copy, promised to the clipboard before it is made.
+    private final class ImageData: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+        private let made = DispatchGroup()
+        private var png: Data?, tiff: Data?      // set once, before `made` is over; read after it
+        override init() { super.init(); made.enter() }
+        func set(png: Data?, tiff: Data?) { self.png = png; self.tiff = tiff; made.leave() }
+        func get() -> (png: Data?, tiff: Data?) { made.wait(); return (png, tiff) }
+        func pasteboard(_ pb: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            let d = get()
+            if let data = type == .png ? d.png : d.tiff { item.setData(data, forType: type) }
+        }
     }
 }
 
@@ -19,24 +69,76 @@ enum Saver {
         get { UserDefaults.standard.url(forKey: "saveDir") }
         set { UserDefaults.standard.set(newValue, forKey: "saveDir") }
     }
+    private static var panels: [NSSavePanel] = []
 
-    static func save(_ img: CGImage, size: CGSize) {
+    /// Brings an open save panel back to the front.
+    static func focus() {
+        guard let p = panels.last else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        p.makeKeyAndOrderFront(nil)
+    }
+
+    /// Asks where, then writes the file. `done` tells whether it was written: not when the user
+    /// cancels, nor when it fails (which is said here), so whoever has the picture can keep it.
+    static func save(_ img: CGImage, size: CGSize, done: @escaping (Bool) -> Void = { _ in }) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Fastsnip_\(FileName.stamp()).png"
         panel.allowedContentTypes = [.png, .jpeg]
         panel.directoryURL = lastDir ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
         panel.level = .floating
+        Work.begin()
+        panels.append(panel)
+        func finish(_ ok: Bool) { Work.end(); done(ok) }
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        lastDir = url.deletingLastPathComponent()
-        let rep = NSBitmapImageRep(cgImage: img)
-        rep.size = size
-        let jpeg = ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
-        guard let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.92] : [:]) else {
-            NSAlert(error: CocoaError(.fileWriteUnknown)).runModal()
-            return
+        panel.begin { answer in
+            panels.removeAll { $0 === panel }
+            guard answer == .OK, let url = panel.url else { finish(false); return }
+            lastDir = url.deletingLastPathComponent()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Result { try write(img, size: size, to: url) }
+                DispatchQueue.main.async {
+                    guard case .failure(let error) = result else { finish(true); return }
+                    Log.write("save failed: \(error)")
+                    modally {
+                        NSApp.activate(ignoringOtherApps: true)
+                        NSAlert(error: error).runModal()
+                        finish(false)
+                    }
+                }
+            }
         }
-        do { try data.write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
+    }
+
+    /// PNG, or JPEG where the name says so.
+    static func write(_ img: CGImage, size: CGSize, to url: URL) throws {
+        try autoreleasepool {
+            let rep = NSBitmapImageRep(cgImage: img)
+            rep.size = size
+            let jpeg = ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
+            guard let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.92] : [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// As `save`, for a picture that is nowhere else (a long screenshot): not saved, it asks
+    /// whether to throw it away.
+    static func saveOrAsk(_ img: CGImage, size: CGSize) {
+        save(img, size: size) { ok in
+            guard !ok else { return }
+            Work.begin()
+            modally {
+                let a = NSAlert()
+                a.messageText = L.t("longUnsaved")
+                a.addButton(withTitle: L.t("longSaveAgain"))
+                a.addButton(withTitle: L.t("longThrowAway")).hasDestructiveAction = true
+                NSApp.activate(ignoringOtherApps: true)
+                let again = a.runModal() == .alertFirstButtonReturn
+                if again { saveOrAsk(img, size: size) }
+                Work.end()
+            }
+        }
     }
 }
 

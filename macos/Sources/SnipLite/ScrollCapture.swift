@@ -144,10 +144,15 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             stream = s
             _ = try await SCK.bridge { (done: @escaping @Sendable (Bool?, Error?) -> Void) in
-                s.startCapture { e in done(e == nil ? true : nil, e) }
+                let both = SCK.UncheckedBox((self, s))
+                s.startCapture { e in
+                    done(e == nil ? true : nil, e)
+                    // over by now (closed, or given up waiting for this): it would read the screen for good
+                    DispatchQueue.main.async { if both.value.0.ending { both.value.1.stopCapture { _ in } } }
+                }
             }
-            if ending { Task { try? await s.stopCapture() } }
         } catch {
+            guard !ending else { return }          // closed while it waited
             Log.write("scroll capture: the stream did not start: \(error)")
             NSSound.beep()
             end(nil)
@@ -241,6 +246,7 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         for p in [frameWindow, strip, bar, banner] as [NSPanel?] { p?.orderOut(nil); p?.close() }
         frameWindow = nil; strip = nil; bar = nil; banner = nil
         let rect = rect, scale = scale, screen = screen
+        Work.begin()                               // till the picture is where it goes
         queue.async { [self] in
             stopped = true
             var img: CGImage?
@@ -250,6 +256,7 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             stitcher = nil                         // the canvas goes with it, if no picture was made of it
             DispatchQueue.main.async {
+                defer { Work.end() }
                 CaptureSession.releaseMemory()
                 guard let c, let img else { return }
                 Log.write("scroll capture: \(img.width) x \(img.height)")
@@ -261,7 +268,7 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private static func deliver(_ img: CGImage, _ c: Toolbar.Command, near rect: CGRect, scale: CGFloat, screen: NSScreen) {
         let size = CGSize(width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale)
         switch c {
-        case .save: Saver.save(img, size: size)
+        case .save: Saver.saveOrAsk(img, size: size)
         case .pin:
             // as tall as fits on the screen; the wheel zooms it
             let vis = screen.visibleFrame
@@ -284,15 +291,21 @@ final class ScrollCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// `Clipboard.copy` adds) would be as large again as its pixels, and the main thread would
     /// stop for as long as both take. The PNG says its resolution, so it pastes at screen size.
     private static func copyPNG(_ img: CGImage, scale: CGFloat) {
+        Work.begin()
+        let before = NSPasteboard.general.changeCount
         DispatchQueue.global(qos: .userInitiated).async {
             let data = NSMutableData()
-            guard let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return }
-            let dpi = 72 * scale
-            CGImageDestinationAddImage(dest, img, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
-            let ok = CGImageDestinationFinalize(dest)
+            var ok = false
+            if let dest = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) {
+                let dpi = 72 * scale
+                CGImageDestinationAddImage(dest, img, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
+                ok = CGImageDestinationFinalize(dest)
+            }
             DispatchQueue.main.async {
+                defer { Work.end() }
                 guard ok else { NSSound.beep(); return }
                 let pb = NSPasteboard.general
+                guard pb.changeCount == before else { return }   // something else was copied since: that stays
                 pb.clearContents()
                 pb.setData(data as Data, forType: .png)
                 Notice.copied(img)

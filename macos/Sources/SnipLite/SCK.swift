@@ -4,9 +4,13 @@ import ScreenCaptureKit
 /// ScreenCaptureKit's calls, through their completion handlers. Their `async` forms, made by Swift
 /// from those handlers, stop the app when a handler brings neither a result nor an error, as
 /// macOS does now and then (seen while the Mac woke briefly in its sleep). Here that is a failure
-/// like any other; a handler called a second time is let go.
+/// like any other, and so is a handler that is not called at all for `timeout` seconds. That is
+/// long, since macOS may be asking the user about Screen Recording meanwhile; a capture that
+/// waits does not keep out a new one (`CaptureSession.isStuck`). A handler called a second time,
+/// or too late, is let go.
 enum SCK {
     struct Empty: Error {}
+    struct TimedOut: Error {}
 
     /// The display list.
     static func shareableContent() async throws -> SCShareableContent {
@@ -70,11 +74,14 @@ enum SCK {
     }
 
     /// Turns a call that answers once, with a value or an error, into a value or a thrown error.
-    static func bridge<T>(_ call: (@escaping @Sendable (T?, Error?) -> Void) -> Void) async throws -> T {
+    static func bridge<T>(timeout: TimeInterval = 60, _ call: (@escaping @Sendable (T?, Error?) -> Void) -> Void) async throws -> T {
         let once = Once()
         let box: UncheckedBox<T> = try await withCheckedThrowingContinuation { c in
+            let late = DispatchWorkItem { if once.first() { c.resume(throwing: TimedOut()) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: late)
             call { value, error in
                 guard once.first() else { return }
+                late.cancel()
                 if let value { c.resume(returning: UncheckedBox(value)) } else { c.resume(throwing: error ?? Empty()) }
             }
         }
@@ -86,5 +93,5 @@ enum SCK {
         private var done = false
         func first() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
     }
-    private struct UncheckedBox<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
+    struct UncheckedBox<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 }

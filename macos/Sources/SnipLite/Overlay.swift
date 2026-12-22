@@ -12,7 +12,13 @@ final class CaptureSession {
     private(set) var mode: Mode
     private(set) var windows: [OverlayWindow] = []
 
-    private init(mode: Mode) { self.mode = mode }
+    init(mode: Mode) { self.mode = mode }
+
+    /// A capture that macOS has not answered for this long gives way to a new one. It is not ended
+    /// by itself: macOS may be asking the user about Screen Recording.
+    static let patience: CFTimeInterval = 5
+    private let began = CACurrentMediaTime()
+    func isStuck(at now: CFTimeInterval) -> Bool { windows.isEmpty && now - began > Self.patience }
 
     static func start(_ mode: Mode = .normal) {
         // a scrolling capture going on: as with the capture screen open, it goes on; the hidden
@@ -21,6 +27,10 @@ final class CaptureSession {
             if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
             return
         }
+        // a question of Fastsnip's own is open: the capture screens would cover it and get no clicks
+        if let w = NSApp.modalWindow { NSSound.beep(); w.orderFrontRegardless(); return }
+        if let s = current, s.suspended { Saver.focus(); return }      // its save panel is open
+        if let s = current, s.isStuck(at: CACurrentMediaTime()) { Log.write("capture: no answer, starting over"); current = nil }
         if mode == .long, let s = current { s.goLong(); return }
         guard current == nil else {
             if mode == .normal, Prefs.shared.captureCaptureScreen { grabCaptureScreen() }
@@ -42,9 +52,11 @@ final class CaptureSession {
                 Log.write(String(format: "capture %d display(s): grab %.0f ms, show %.0f ms",
                                  shots.count, (t1 - t0) * 1000, (CACurrentMediaTime() - t1) * 1000))
             } catch CaptureError.noPermission {
+                guard current === s else { return }
                 current = nil
                 AppDelegate.askForPermission()
             } catch {
+                guard current === s else { return }        // a later one took its place
                 current = nil
                 NSSound.beep()
                 Log.write("capture failed: \(error)")
@@ -65,17 +77,17 @@ final class CaptureSession {
             ScrollCapture.current?.inPictures(false)
             guard let shot = taken else { NSSound.beep(); return }
             let s = target
-            let rep = NSBitmapImageRep(cgImage: shot.image)
-            rep.size = s.frame.size
-            Clipboard.copy(shot.image, size: s.frame.size)
-            guard let png = rep.representation(using: .png, properties: [:]),
-                  let desk = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { NSSound.beep(); return }
+            let image = shot.image, size = s.frame.size
+            Clipboard.copy(image, size: size)
+            guard let desk = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first else { NSSound.beep(); return }
             let url = desk.appendingPathComponent("Fastsnip_capture_screen_\(FileName.stamp()).png")
             do {
-                try png.write(to: url)
+                Work.begin()
+                defer { Work.end() }
+                try await Task.detached(priority: .userInitiated) { try Saver.write(image, size: size, to: url) }.value
                 Log.write("capture screen saved: \(url.lastPathComponent)")
                 // no click: Finder would open behind the capture screen
-                Notice.show(nil, .picture(shot.image), L.t("quickSaved"), QuickCapture.place(of: url), on: s)
+                Notice.show(nil, .picture(image), L.t("quickSaved"), QuickCapture.place(of: url), on: s)
             } catch {
                 Log.write("capture screen not saved: \(error)")
                 NSSound.beep()
@@ -97,13 +109,15 @@ final class CaptureSession {
         }
         NSApp.activate(ignoringOtherApps: true)
         if case .editPin(let pin) = mode {
+            pinZoom = pin.zoom
             // the screen with the pin: its area is selected, with the toolbar under it
             let c = CGPoint(x: pin.frame.midX, y: pin.frame.midY)
             if let w = windows.first(where: { NSMouseInRect(c, $0.frame, false) }) ?? windows.first {
                 w.makeKeyAndOrderFront(nil)
                 let f = w.frame
-                w.overlay.editArea(CGRect(x: pin.frame.minX - f.minX, y: f.maxY - pin.frame.maxY,
-                                          width: pin.frame.width, height: pin.frame.height))
+                w.overlay.editPin(pin.image, at: CGRect(x: pin.frame.minX - f.minX, y: f.maxY - pin.frame.maxY,
+                                                        width: pin.frame.width, height: pin.frame.height),
+                                  pixels: pin.showsPixels)
             }
             return
         }
@@ -124,6 +138,50 @@ final class CaptureSession {
     /// One overlay began editing: the others go quiet.
     func editing(on view: OverlayView) {
         for w in windows where w.overlay !== view { w.overlay.goIdle() }
+    }
+
+    /// While the save panel is open the capture screens are away, with all that was drawn: they
+    /// come back if nothing was saved. No watchdog meanwhile: nothing covers the screen.
+    private(set) var suspended = false
+    /// The pin's zoom when its editing began: the pin can be zoomed while the save panel is open.
+    private(set) var pinZoom: CGFloat = 1
+    func suspend() {
+        suspended = true
+        Toolbar.closeFloating()
+        Watchdog.shared.watch(false)
+        for w in windows { w.orderOut(nil) }
+    }
+    /// `img`, `size`: what `view` holds. If its screen is gone or has another size now, it cannot
+    /// go on there: the picture becomes a pin, to save, copy or draw on.
+    func resume(_ view: OverlayView, holding img: CGImage, size: CGSize) {
+        guard CaptureSession.current === self else { return }
+        for w in windows {
+            if let s = NSScreen.screens.first(where: { w.belongs(on: Capture.displayID($0), size: $0.frame.size) }) {
+                w.overlay.shot.screen = s
+                w.setFrame(s.frame, display: false)        // it may be on another side of the others now
+            } else if w.overlay === view {
+                finish()
+                let vis = NSScreen.main?.visibleFrame ?? .zero
+                PinWindow.show(img, frame: Self.fitted(size, in: vis))
+                return
+            } else {
+                w.teardown(); w.close()
+                windows.removeAll { $0 === w }
+            }
+        }
+        suspended = false
+        Watchdog.shared.watch(true)
+        for w in windows { w.orderFrontRegardless() }
+        NSApp.activate(ignoringOtherApps: true)
+        view.window?.makeKeyAndOrderFront(nil)
+        view.window?.makeFirstResponder(view)
+    }
+
+    /// In the middle of `r`, smaller if it has to be.
+    static func fitted(_ size: CGSize, in r: CGRect) -> CGRect {
+        let k = min(1, r.width / max(size.width, 1), r.height / max(size.height, 1))
+        let w = size.width * k, h = size.height * k
+        return CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h)
     }
 
     func finish() {
@@ -154,6 +212,9 @@ final class CaptureSession {
 final class OverlayWindow: NSPanel {
     let overlay: OverlayView
     private weak var bgLayer: CALayer?
+    private let display: CGDirectDisplayID, size: CGSize
+    /// Whether a screen is the one this was made for, as large as it was.
+    func belongs(on id: CGDirectDisplayID, size s: CGSize) -> Bool { id == display && s == size }
     /// While choosing an area: above open menus too (theirs is the pop-up menu level), so a menu
     /// open at the shortcut stays in the picture and the live one goes under the capture screen.
     static let selectLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 1)
@@ -162,6 +223,8 @@ final class OverlayWindow: NSPanel {
 
     init(shot: DisplayShot, session: CaptureSession) {
         overlay = OverlayView(shot: shot, session: session)
+        display = Capture.displayID(shot.screen)
+        size = shot.screen.frame.size
         super.init(contentRect: shot.screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = false
@@ -243,7 +306,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     private(set) var selection: CGRect = .zero
     /// Any change shows at once, as it happens (a color, an opacity or a size picked while dragging).
-    private var annotations: [Annotation] = [] { didSet { needsDisplay = true; refreshLong() } }
+    private(set) var annotations: [Annotation] = [] { didSet { needsDisplay = true; refreshLong() } }
     /// Undo and redo keep whole states, so moving, reshaping, recoloring and resizing undo too.
     private var undoStack: [[Annotation]] = []
     private var redoStack: [[Annotation]] = []
@@ -253,7 +316,6 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// The annotation being edited (drawn last, or clicked): it shows handles, the wheel sizes it,
     /// a color recolors it, Delete removes it.
     private var selected: Int? { didSet { if selected != oldValue { marksFaded = false; needsDisplay = true } } }
-    private var hoverAnnotation = false
     private var current: Annotation?
     private var tool: Tool?
     /// The tool whose size is shown and changed: the text being typed, the selected drawing's
@@ -287,7 +349,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     private var _toolbar: Toolbar?
     /// Created lazily on the screen that actually enters `.edit`, avoiding double AppKit/CoreUI
     /// allocations on multi-display setups and zero toolbar churn when a capture is cancelled.
-    private var toolbar: Toolbar {
+    var toolbar: Toolbar {
         if let tb = _toolbar { return tb }
         let tb = Toolbar()
         tb.isHidden = true
@@ -306,14 +368,28 @@ final class OverlayView: NSView, NSTextViewDelegate {
         return tb
     }
     private var textView: NSTextView?
-    private var textOrigin: CGPoint = .zero
     private var mosaicCache: [Int: CGImage] = [:]
 
-    /// The blocky copy of the screen for squares of `block` points, made once per size.
+    /// A pin being edited: its own picture, where it is on this screen, and whether it is zoomed in
+    /// far enough to show its pixels. It is drawn on, not the screen's copy of it, which has the
+    /// pin's edge, what shows through it or lies over it, and only the screen's pixels.
+    private struct PinBase { let image: CGImage, frame: CGRect, pixels: Bool }
+    private var pinBase: PinBase?
+    private lazy var pinView = DrawView { [weak self] ctx in
+        guard let p = self?.pinBase else { return }
+        ctx.interpolationQuality = p.pixels ? .none : .high
+        ctx.drawFlipped(p.image, in: p.frame)
+    }
+    /// What is drawn on, and where it is: the screen, or the pin.
+    private var baseImage: CGImage { pinBase?.image ?? shot.image }
+    private var baseRect: CGRect { pinBase?.frame ?? bounds }
+    private var baseScale: CGFloat { pinBase.map { CGFloat($0.image.width) / max(1, $0.frame.width) } ?? shot.scale }
+
+    /// The blocky copy of the screen (or the pin) for squares of `block` points, made once per size.
     private func mosaicImage(_ block: CGFloat) -> CGImage? {
-        let px = max(2, Int((block * shot.scale).rounded()))
+        let px = max(2, Int((block * baseScale).rounded()))
         if let m = mosaicCache[px] { return m }
-        let m = shot.image.pixelated(block: px)
+        let m = baseImage.pixelated(block: px)
         mosaicCache[px] = m
         return m
     }
@@ -404,7 +480,9 @@ final class OverlayView: NSView, NSTextViewDelegate {
         annotations.removeAll()
         undoStack.removeAll()
         redoStack.removeAll()
+        shownAnnotations.removeAll()
         current = nil
+        pinBase = nil
     }
 
     private var screenBounds: CGRect { bounds }
@@ -658,11 +736,10 @@ final class OverlayView: NSView, NSTextViewDelegate {
         case .newSelection:
             if dragged { selection = CGRect(downAt, p) }
         case .move(let start, let orig):
-            var r = orig.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
-            r.origin.x = min(max(0, r.minX), bounds.width - r.width)
-            r.origin.y = min(max(0, r.minY), bounds.height - r.height)
-            selection = r
+            let r = orig.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
+            selection = keepInBase(r)
         case .resize(let e, let orig):
+            let p = clamp(p, to: baseRect)                 // a pin: a part of it, nothing beside it
             var x0 = orig.minX, y0 = orig.minY, x1 = orig.maxX, y1 = orig.maxY
             if e & Self.edgeL != 0 { x0 = p.x }
             if e & Self.edgeR != 0 { x1 = p.x }
@@ -781,6 +858,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         switch phase {
         case .edit:
             if stepBack() { return }
+            if pinBase != nil { session?.finish(); return }     // a pin has no other area to choose
             // nothing selected, no tool: back to choosing an area; what was drawn is dropped
             commitText()
             annotations.removeAll(); undoStack.removeAll(); redoStack.removeAll(); current = nil; selected = nil
@@ -995,6 +1073,9 @@ final class OverlayView: NSView, NSTextViewDelegate {
             o.keyDown(with: e)
             return
         }
+        // Not in the middle of a drag, but for Esc: with a drawing deleted (or an undo) under it, the
+        // drag would go on with whichever drawing has that place now, and overwrite it.
+        if phase == .edit, !drag.isIdle, e.keyCode != 0x35 { return }
         let f = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let cmd = f.contains(.command), shift = f.contains(.shift)
         let chars = e.charactersIgnoringModifiers?.lowercased() ?? ""
@@ -1068,10 +1149,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
             annotations[i].offset(d.dx, d.dy)
             needsDisplay = true
         } else if phase == .edit {
-            var r = selection.offsetBy(dx: dx * k, dy: dy * k)
-            r.origin.x = min(max(0, r.minX), bounds.width - r.width)
-            r.origin.y = min(max(0, r.minY), bounds.height - r.height)
-            selection = r
+            selection = keepInBase(selection.offsetBy(dx: dx * k, dy: dy * k))
             placeToolbar()
             needsDisplay = true
         }
@@ -1147,10 +1225,22 @@ final class OverlayView: NSView, NSTextViewDelegate {
         tb.setEnabled(.redo, !redoStack.isEmpty)
     }
 
-    /// Opens straight on an area (a pin being edited): selected, with the toolbar.
-    func editArea(_ r: CGRect) {
-        selection = snap(r)
+    /// Opens straight on a pin: its picture where it is, all of it selected, with the toolbar.
+    func editPin(_ img: CGImage, at r: CGRect, pixels: Bool) {
+        let f = snap(r)
+        pinBase = PinBase(image: img, frame: f, pixels: pixels)
+        selection = f
+        pinView.frame = f.intersection(bounds)
+        pinView.isHidden = false
+        addSubview(pinView, positioned: .below, relativeTo: shapes)
         enterEdit(after: false)
+    }
+
+    /// The capture area moved: still on the screen, or on the pin.
+    private func keepInBase(_ r: CGRect) -> CGRect {
+        let b = baseRect
+        return CGRect(x: min(max(b.minX, r.minX), b.maxX - r.width), y: min(max(b.minY, r.minY), b.maxY - r.height),
+                      width: r.width, height: r.height)
     }
 
     /// A move limited so the drawing's middle stays in the capture area: outside it would be
@@ -1163,7 +1253,6 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     // MARK: editing annotations
 
-    /// The topmost annotation under `p`.
     /// The topmost drawing a click at `p` picks. With a tool, only drawings of that tool are
     /// picked (to adjust them); others are drawn over, so an arrow can start on a box.
     private func annotationIndex(at p: CGPoint) -> Int? {
@@ -1194,12 +1283,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
 
     /// What can be dragged on a selected annotation: the ends or corners of a shape, the corners of a text.
     private func grabPoints(_ a: Annotation) -> [CGPoint] {
-        switch a.tool {
-        case .text: return a.textHandles
-        case .number: return a.numberHandles
-        case .rect, .ellipse: return a.boxHandles
-        default: return a.isStrokeLike ? a.strokeHandles : a.handlePoints
-        }
+        a.tool == .rect || a.tool == .ellipse ? a.boxHandles : a.scaleHandles.isEmpty ? a.handlePoints : a.scaleHandles
     }
 
     /// Selects annotation `i` and shows its settings: its tool, color, size and mosaic mode.
@@ -1243,7 +1327,6 @@ final class OverlayView: NSView, NSTextViewDelegate {
         annotations[k] = a
     }
 
-    /// Box or brush, for the next hide (a drawn box cannot become a stroke): lets go of a selected one.
     /// The opacity slider: for the next drawing, the selected one (one drag, one undo step), or
     /// the selected characters / next text while typing.
     private func pickOpacity(_ o: CGFloat) {
@@ -1289,6 +1372,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
 
+    /// Box or brush, for the next hide (a drawn box cannot become a stroke): lets go of a selected one.
     private func pickMosaicMode(_ m: MosaicMode) {
         mosaicMode = m
         if let k = selected, annotations[k].tool == .mosaic, annotations[k].mosaicMode != m { selected = nil }
@@ -1303,11 +1387,11 @@ final class OverlayView: NSView, NSTextViewDelegate {
         if on { annotations[k].color = drawColor }
     }
 
-    /// Double-click on a text: edit it again, where it is, with its color and size.
     /// The text being typed replaces one that was there (double-click): its undo step is
     /// taken already, so committing it adds none.
     private var reeditingText = false
 
+    /// Double-click on a text: edit it again, where it is, with its color and size.
     private func editText(_ i: Int) {
         let a = annotations[i]
         saveUndo()
@@ -1648,19 +1732,26 @@ final class OverlayView: NSView, NSTextViewDelegate {
             session?.finish()
             ScrollCapture.start(area: area, on: screen)
         default:
-            guard phase == .edit, let img = render() else { return }
+            guard phase == .edit else { return }
+            guard let img = render() else { NSSound.beep(); return }
             let rect = globalSelection()
-            let size = selection.size
+            // a zoomed pin's picture has its own size, as from its menu
+            let zoom = session?.pinZoom ?? 1
+            let size = CGSize(width: selection.width / zoom, height: selection.height / zoom)
+            if c == .save, let s = session {
+                s.suspend()
+                Saver.save(img, size: size) { ok in if ok { s.finish() } else { s.resume(self, holding: img, size: size) } }
+                return
+            }
             let mode = session?.mode, screen = shot.screen
             session?.finish()
             // editing a pin: ✓ (or pin) puts the result back in it
             if case .editPin(let pin) = mode, c == .ok || c == .pin {
-                pin.replaceImage(img, size: size)
+                pin.replaceImage(img, baseSize: size)
                 return
             }
             switch c {
             case .ok: Clipboard.copy(img, size: size); Notice.copied(img)
-            case .save: Saver.save(img, size: size)
             case .pin: PinWindow.show(img, frame: rect)
             case .ocr: OCR.recognize(img, on: screen) { text in OCRPanel.show(text, near: rect) }
             case .ocrCopy:
@@ -1683,6 +1774,10 @@ final class OverlayView: NSView, NSTextViewDelegate {
     /// The selection with its annotations, at full pixel resolution.
     func render() -> CGImage? {
         commitText()
+        if let p = pinBase {
+            return Self.compose(annotations, on: p.image, shownIn: p.frame, area: selection,
+                                screenScale: shot.scale, pixels: p.pixels, mosaic: mosaicImage)
+        }
         let s = shot.scale
         let px = CGRect(x: (selection.minX * s).rounded(), y: (selection.minY * s).rounded(),
                         width: (selection.width * s).rounded(), height: (selection.height * s).rounded())
@@ -1703,6 +1798,39 @@ final class OverlayView: NSView, NSTextViewDelegate {
         return ctx.makeImage()
     }
 
+    /// A picture shown in `f`, the part of it in `area`, with drawings (in the same coordinates) on
+    /// it: at its own resolution, whatever size it is shown at. Shown larger than its pixels, it is
+    /// enlarged to the screen's, within reason, or the drawings would be as coarse as it is.
+    static func compose(_ annotations: [Annotation], on image: CGImage, shownIn f: CGRect, area: CGRect,
+                        screenScale: CGFloat, pixels: Bool, mosaic: (CGFloat) -> CGImage?) -> CGImage? {
+        guard f.width > 0, f.height > 0 else { return nil }
+        let a = area.intersection(f)
+        guard !a.isNull else { return nil }
+        let kx = CGFloat(image.width) / f.width, ky = CGFloat(image.height) / f.height
+        let x0 = ((a.minX - f.minX) * kx).rounded(), y0 = ((a.minY - f.minY) * ky).rounded()
+        let px = CGRect(x: x0, y: y0, width: ((a.maxX - f.minX) * kx).rounded() - x0, height: ((a.maxY - f.minY) * ky).rounded() - y0)
+        guard px.width >= 1, px.height >= 1, let base = image.cropping(to: px) else { return nil }
+        if annotations.isEmpty { return base }
+        let up = max(1, min(screenScale / min(kx, ky), sqrt(CGFloat(Stitcher.maxPixels) / (px.width * px.height))))
+        let W = Int((px.width * up).rounded()), H = Int((px.height * up).rounded())
+        // the picture's own colors where a bitmap can have them (not gray, indexed or CMYK ones)
+        var ctx: CGContext?
+        for cs in [image.colorSpace, CGColorSpace(name: CGColorSpace.sRGB)] where ctx == nil {
+            guard let cs, cs.model == .rgb else { continue }
+            ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        }
+        guard let ctx else { return nil }
+        ctx.interpolationQuality = pixels ? .none : .high
+        ctx.draw(base, in: CGRect(x: 0, y: 0, width: W, height: H))
+        ctx.interpolationQuality = .default
+        ctx.translateBy(x: 0, y: CGFloat(H))
+        ctx.scaleBy(x: CGFloat(W) / px.width * kx, y: -CGFloat(H) / px.height * ky)
+        ctx.translateBy(x: -(f.minX + px.minX / kx), y: -(f.minY + px.minY / ky))
+        for a in annotations { a.draw(in: ctx, mosaic: mosaic, screenRect: f) }
+        return ctx.makeImage()
+    }
+
     // MARK: drawing
 
     /// Device pixels per point of this screen: 2 on Retina, 1 on most external displays.
@@ -1717,11 +1845,15 @@ final class OverlayView: NSView, NSTextViewDelegate {
     // The view paints nothing itself: a full-screen bitmap repainted on every mouse move cost a
     // quarter of a core and tens of MB. Marking it for display runs updateLayer(), which moves
     // vector layers (dim, border, handles) and small views (label, magnifier, size preview),
-    // and repaints the annotations on a canvas only as big as the capture area.
+    // and repaints the annotations on canvases only as big as the capture area: the finished ones
+    // when they change, the one being drawn (or marked as selected) as the mouse moves.
     override var wantsUpdateLayer: Bool { true }
 
     private let shapes = ShapesView()
+    private lazy var finished = DrawView { [weak self] ctx in self?.drawFinished(ctx) }
     private lazy var canvas = DrawView { [weak self] ctx in self?.drawCanvas(ctx) }
+    /// What `finished` shows. Comparing is quick: an array not changed since is the same storage.
+    private var shownAnnotations: [Annotation] = []
     private lazy var sizeLabel = DrawView { [weak self] _ in self?.drawSizeLabel() }
     private let magnifier = MagnifierView(cols: OverlayView.magCols, rows: OverlayView.magRows,
                                           cell: OverlayView.magCell, info: OverlayView.magInfo)
@@ -1750,7 +1882,7 @@ final class OverlayView: NSView, NSTextViewDelegate {
     }
 
     private func installLayers() {
-        for v in [shapes, canvas, sizeLabel, longHint, magnifier, hud] as [NSView] {
+        for v in [shapes, finished, canvas, sizeLabel, longHint, magnifier, hud] as [NSView] {
             if let tb = _toolbar {
                 addSubview(v, positioned: .below, relativeTo: tb)
             } else {
@@ -1792,13 +1924,19 @@ final class OverlayView: NSView, NSTextViewDelegate {
             shownPhase = phase
         }
         func show(_ v: DrawView, _ frame: CGRect?, repaint: Bool = true) {
-            guard let f = frame, !f.isEmpty else { v.isHidden = true; return }
+            guard let f = frame, !f.isEmpty else { v.isHidden = true; v.layer?.contents = nil; return }
             let moved = v.isHidden || v.frame != f
             v.isHidden = false
             if v.frame != f { v.frame = f }
             if repaint || moved { v.needsDisplay = true }
         }
-        show(canvas, phase == .edit ? hole.map { $0.insetBy(dx: -16, dy: -16).intersection(bounds) } : nil)
+        let area = phase == .edit ? hole.map { $0.insetBy(dx: -16, dy: -16).intersection(bounds) } : nil
+        let changed = shownAnnotations != annotations
+        if changed { shownAnnotations = annotations }
+        show(finished, annotations.isEmpty ? nil : area, repaint: changed || areaChanged)
+        // now, not in the next pass: a drawing just finished leaves `canvas` in this one
+        if changed { finished.displayIfNeeded() }
+        show(canvas, current == nil && selected == nil ? nil : area)
         show(sizeLabel, hole.map { sizeLabelBox($0).insetBy(dx: -1, dy: -1) }, repaint: areaChanged)
         show(longHint, longHintBox(), repaint: false)
         // only on the screen with the mouse: the others have no mouse position of their own
@@ -1824,19 +1962,25 @@ final class OverlayView: NSView, NSTextViewDelegate {
         show(hud, hudFrame)
     }
 
-    /// The annotations, clipped to the capture area, and the marks of the selected one.
+    /// The annotations, clipped to the capture area.
+    private func drawFinished(_ ctx: CGContext) {
+        guard let h = holeRect else { return }
+        ctx.clip(to: h)
+        for a in annotations { a.draw(in: ctx, mosaic: mosaicImage, screenRect: baseRect) }
+    }
+
+    /// The one being drawn, clipped too, and the marks of the selected one.
     private func drawCanvas(_ ctx: CGContext) {
         guard let h = holeRect else { return }
         ctx.saveGState()
         ctx.clip(to: h)
-        for a in annotations { a.draw(in: ctx, mosaic: mosaicImage, screenRect: bounds) }
-        current?.draw(in: ctx, mosaic: mosaicImage, screenRect: bounds)
+        current?.draw(in: ctx, mosaic: mosaicImage, screenRect: baseRect)
         ctx.restoreGState()
         drawSelectionMarks(ctx)
     }
 
     private func sizeLabelText(_ r: CGRect) -> NSAttributedString {
-        NSAttributedString(string: "\(Int((r.width * shot.scale).rounded())) × \(Int((r.height * shot.scale).rounded()))",
+        NSAttributedString(string: "\(Int((r.width * baseScale).rounded())) × \(Int((r.height * baseScale).rounded()))",
                            attributes: Badge.attributes)
     }
 
@@ -2019,13 +2163,7 @@ final class ShapesView: NSView {
         dim.fillColor = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
         border.fillColor = nil
         border.strokeColor = Palette.accent.cgColor
-        rings.fillColor = NSColor.white.cgColor
-        rings.strokeColor = Palette.accent.cgColor
-        rings.lineWidth = 1.5
-        rings.shadowColor = NSColor.black.cgColor
-        rings.shadowOpacity = 0.35
-        rings.shadowRadius = 1.5
-        rings.shadowOffset = .zero
+        Handle.style(rings)
         for l in [dim, border, rings] { layer?.addSublayer(l) }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -2079,13 +2217,7 @@ final class TextBox: NSTextView {
         dash.strokeColor = Palette.accent.cgColor
         dash.lineWidth = 1
         dash.lineDashPattern = [4, 3]
-        rings.fillColor = NSColor.white.cgColor
-        rings.strokeColor = Palette.accent.cgColor
-        rings.lineWidth = 1.5
-        rings.shadowColor = NSColor.black.cgColor
-        rings.shadowOpacity = 0.35
-        rings.shadowRadius = 1.5
-        rings.shadowOffset = .zero
+        Handle.style(rings)
         for l in [dash, rings] { layer?.addSublayer(l) }
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -2098,8 +2230,6 @@ final class TextBox: NSTextView {
         Self.corners(frame).firstIndex { hypot($0.x - p.x, $0.y - p.y) <= 7 }
     }
 
-    /// On the box's edge (its padding and a little outside), away from the corners: dragging
-    /// there moves the box.
     func setFaded(_ on: Bool) {
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.15)
@@ -2108,6 +2238,8 @@ final class TextBox: NSTextView {
         CATransaction.commit()
     }
 
+    /// On the box's edge (its padding and a little outside), away from the corners: dragging
+    /// there moves the box.
     func onEdge(_ p: CGPoint) -> Bool {
         let outer = frame.insetBy(dx: -4, dy: -4)
         let text = frame.insetBy(dx: Self.inset.width, dy: Self.inset.height)
@@ -2277,6 +2409,17 @@ final class MagnifierView: NSView {
 /// typed): one look, a white dot ringed in the accent color.
 enum Handle {
     static let radius: CGFloat = 4.5
+
+    /// As a layer (the drawings' are painted, in `drawSelectionMarks`).
+    static func style(_ l: CAShapeLayer) {
+        l.fillColor = NSColor.white.cgColor
+        l.strokeColor = Palette.accent.cgColor
+        l.lineWidth = 1.5
+        l.shadowColor = NSColor.black.cgColor
+        l.shadowOpacity = 0.35
+        l.shadowRadius = 1.5
+        l.shadowOffset = .zero
+    }
 }
 
 /// The dark labels (size of the area, size of a tool, the magnifier's info): one look.

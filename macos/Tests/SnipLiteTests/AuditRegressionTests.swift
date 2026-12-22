@@ -226,12 +226,45 @@ struct AuditRegressionTests {
         #expect(!called)
     }
 
-    @MainActor @Test func sleepRefreshGuardsRespectThresholdAndUptime() {
+    @MainActor @Test func sleepRefreshGuardsRespectThresholdAndUptime() async {
+        await workOver()                                         // another test's
         #expect(AppDelegate.physFootprintBytes() > 0)
         #expect(!AppDelegate.canRefreshMemory(footprintBytes: 40 * 1024 * 1024, uptime: 10))
         #expect(!AppDelegate.canRefreshMemory(footprintBytes: 20 * 1024 * 1024, uptime: 120))
         #expect(AppDelegate.canRefreshMemory(footprintBytes: 35 * 1024 * 1024, uptime: 120))
         #expect(!SettingsHelper.isChildProcess)
         #expect(!SettingsHelper.isOpen)
+        // not while a picture is on its way to the clipboard
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        Clipboard.copy(testImage(40, 20), size: CGSize(width: 20, height: 10), to: pb)
+        #expect(Work.count == 1)
+        #expect(!AppDelegate.canRefreshMemory(footprintBytes: 35 * 1024 * 1024, uptime: 120))
+        await workOver()
+        #expect(pb.data(forType: .png) != nil && pb.data(forType: .tiff) != nil)
+    }
+
+    @MainActor private func workOver() async {
+        for _ in 0..<500 where Work.count > 0 { try? await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(Work.count == 0)
+    }
+
+    /// Pasted at once, a copy is there; what is copied right after it stays.
+    @MainActor @Test func aCopyIsThereAtOnceAndGivesWay() async {
+        await workOver()                                         // another test's
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        pb.clearContents(); pb.setString("old", forType: .string)
+        Clipboard.copy(testImage(400, 200), size: CGSize(width: 200, height: 100), to: pb)
+        #expect(Work.count == 1 && pb.string(forType: .string) == nil)
+        let pasted = NSImage(pasteboard: pb)                     // as pinClipboard reads it
+        #expect(pasted?.size == CGSize(width: 200, height: 100) && pasted?.representations.first?.pixelsWide == 400)
+        let count = pb.changeCount
+        await workOver()
+        #expect(pb.changeCount == count && pb.data(forType: .png) != nil)      // one copy, not two
+        Clipboard.copy(testImage(400, 200), size: CGSize(width: 200, height: 100), to: pb)
+        pb.clearContents(); pb.setString("new", forType: .string)
+        await workOver()
+        #expect(pb.string(forType: .string) == "new" && pb.data(forType: .png) == nil)
     }
 }

@@ -19,3 +19,17 @@ import Foundation
     #expect(v == 7)
     try await Task.sleep(nanoseconds: 50_000_000)
 }
+
+/// A handler that is never called would keep a capture open for good, and every later one out.
+@Test func aHandlerNeverCalledIsAFailure() async throws {
+    await #expect(throws: SCK.TimedOut.self) {
+        try await SCK.bridge(timeout: 0.05) { (_: @escaping @Sendable (Int?, Error?) -> Void) in }
+    }
+    // one that comes after that is let go
+    await #expect(throws: SCK.TimedOut.self) {
+        try await SCK.bridge(timeout: 0.05) { (done: @escaping @Sendable (Int?, Error?) -> Void) in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.15) { done(1, nil) }
+        }
+    }
+    try await Task.sleep(nanoseconds: 200_000_000)
+}

@@ -9,6 +9,8 @@ enum QuickCapture {
     static func run() {
         Task { @MainActor in
             guard Permission.screenRecording.granted else { PermissionsWindow.show(); return }
+            Work.begin()
+            defer { Work.end() }
             Notice.hide()                                 // the last one's: not in this picture
             let mouse = NSEvent.mouseLocation
             guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }

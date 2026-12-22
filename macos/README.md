@@ -81,7 +81,7 @@ The same as on Windows, with ⌘ in place of Ctrl. They can be changed in Settin
 | **⌘Z** / **⇧⌘Z** | Undo / redo |
 | **Esc** | One step back: end typing, let go of the selected drawing, put the tool down; then cancel the capture |
 | **Delete** | Remove the selected drawing |
-| **Right click** | The same steps back as Esc; then back to choosing an area; once more to cancel |
+| **Right click** | The same steps back as Esc; then back to choosing an area (editing a pin: closes the editor); once more to cancel |
 | **Arrow keys**, **W A S D** | Move the cursor, the selected drawing or the capture area by one pixel; with Shift, by ten |
 | **C** (while choosing) | Copy the color under the cursor |
 | **Wheel** / two fingers | Choosing: a bigger or smaller part; with a tool: its size; on a pin: zoom |

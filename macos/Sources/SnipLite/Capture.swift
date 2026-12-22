@@ -35,7 +35,7 @@ final class PixelSampler {
 
 /// One captured display: its pixels and where it is.
 struct DisplayShot {
-    let screen: NSScreen
+    var screen: NSScreen
     let image: CGImage      // full display, in pixels, top-left origin
     let scale: CGFloat      // pixels per point
     let windows: [SnapWindow]  // on-screen windows front to back, in this screen's flipped view coordinates
@@ -51,7 +51,7 @@ struct DisplayShot {
 
     mutating func pixelColor(atPixel x: Int, _ y: Int) -> NSColor? {
         if sampler == nil { sampler = PixelSampler(image) }
-        return sampler?.color(atPixel: x, y) ?? image.color(atPixel: x, y)
+        return sampler?.color(atPixel: x, y)
     }
 
     mutating func releaseSampler() { sampler = nil }
@@ -321,14 +321,7 @@ extension CGImage {
 
     /// The color of one pixel (sRGB), or nil outside.
     func color(atPixel x: Int, _ y: Int) -> NSColor? {
-        guard x >= 0, y >= 0, x < width, y < height,
-              let one = cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return nil }
-        var px = [UInt8](repeating: 0, count: 4)
-        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: cs,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return NSColor(srgbRed: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+        PixelSampler(self)?.color(atPixel: x, y)
     }
 
     /// A blocky copy, `block` pixels per square, the same size as this image when drawn without interpolation.

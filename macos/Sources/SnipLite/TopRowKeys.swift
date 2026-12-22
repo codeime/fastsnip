@@ -12,6 +12,8 @@ final class TopRowKeys {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var retry: Timer?
+    /// A shortcut field records in the settings process (`HotKeyField.active` is this process's own).
+    var recordingInSettings = false
 
     private let nxSysDefined = CGEventType(rawValue: 14)!   // NX_SYSDEFINED
     private static let brightnessDown = 3                   // NX_KEYTYPE_BRIGHTNESS_DOWN
@@ -19,8 +21,6 @@ final class TopRowKeys {
     private static let missionControl: UInt16 = 160         // the F3 key without fn
     private static let spotlight: UInt16 = 177              // the F4 key without fn (newer keyboards)
     private static let launchpad: UInt16 = 131              // the F4 key without fn (older keyboards)
-
-    var isTrusted: Bool { AXIsProcessTrusted() }
 
     /// Starts (or stops) following Prefs.topRowKeys. Asks for the permission once if needed.
     func update(prompt: Bool) {
@@ -120,10 +120,12 @@ final class TopRowKeys {
             if down && fKey != nil { Log.write("key \(code) -> F key \(fKey ?? 0)") }
         }
         // a shortcut field recording: the key is for it, not for a shortcut
-        if let f = fKey, HotKeyField.active != nil {
-            if down {
-                let mods = Self.carbonMods(event.flags)
-                DispatchQueue.main.async { HotKeyField.active?.takeFKey(f, mods: mods) }
+        if let f = fKey, HotKeyField.active != nil || recordingInSettings {
+            if down && !isRepeat {
+                let mods = Self.carbonMods(event.flags), there = recordingInSettings
+                DispatchQueue.main.async {
+                    if there { SettingsHelper.sendFKey(f, mods: mods) } else { HotKeyField.active?.takeFKey(f, mods: mods) }
+                }
             }
             return nil
         }
